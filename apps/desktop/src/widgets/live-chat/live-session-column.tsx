@@ -930,7 +930,7 @@ export function LiveSessionColumn({
             {/* Tight at the top: the pane already carries the header's own
                 offset, so a second 24px band only pushed the first message
                 down. The bottom keeps its distance from the composer. */}
-            <ChatConversation.Content className="mx-auto flex w-full max-w-[44rem] flex-col gap-8 px-4 pb-6 pt-2">
+            <ChatConversation.Content className="mx-auto flex w-full max-w-[var(--chat-reading-width)] flex-col gap-8 px-4 pb-6 pt-2">
               {pendingInitialPrompt && liveProjection ? (
                 <LiveChatMessage
                   promptCommands={promptCommands.data?.commands}
@@ -994,7 +994,7 @@ export function LiveSessionColumn({
               data-testid="session-creation-failure"
               role="alert"
             >
-              <div className="mx-auto w-full max-w-[44rem] rounded-md border border-border bg-surface px-3 py-2 text-sm">
+              <div className="mx-auto w-full max-w-[var(--chat-reading-width)] rounded-md border border-border bg-surface px-3 py-2 text-sm">
                 <SessionCreationFailureDetail
                   failure={creationFailure}
                   action={

@@ -556,7 +556,7 @@ export function FullChatComposer({
       <PromptInput
         accent="brand"
         allowSubmitWhileRunning={queueMode && !isSubmitting}
-        className="mx-auto w-full max-w-[44rem]"
+        className="mx-auto w-full max-w-[var(--chat-reading-width)]"
         drawer={
           <ComposerAttachmentDrawer
             comments={commentChips}

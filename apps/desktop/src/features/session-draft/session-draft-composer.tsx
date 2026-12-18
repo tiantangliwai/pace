@@ -184,7 +184,7 @@ export function SessionDraftExitEcho({
       className="pigui-draft-handoff__exit flex h-full min-h-0 flex-col items-center justify-center px-6 py-8"
       inert
     >
-      <div className="flex w-full max-w-[44rem] flex-col items-center justify-center gap-6">
+      <div className="flex w-full max-w-[var(--chat-reading-width)] flex-col items-center justify-center gap-6">
         <SessionDraftHero />
         <div className="pigui-draft-handoff__target flex w-full justify-center">
           {projectLabel ? (
@@ -460,7 +460,7 @@ export function SessionDraftComposer({
       data-testid="session-draft-composer"
     >
       <div
-        className="flex w-full max-w-[44rem] flex-col items-center justify-center gap-6"
+        className="flex w-full max-w-[var(--chat-reading-width)] flex-col items-center justify-center gap-6"
         data-testid="session-draft-empty-state"
       >
         <SessionDraftHero />

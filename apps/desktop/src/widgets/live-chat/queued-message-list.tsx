@@ -40,8 +40,15 @@ export function QueuedMessageList({
   onSteer?: (queuedMessageId: string) => void;
   onReorder?: (orderedIds: string[]) => void | Promise<void>;
 }) {
+  // A steered row is only a transient acknowledgement: the gateway already
+  // emitted a Steer control bubble carrying the same body into the chat when
+  // the steer succeeded, so keeping the "Steered" row past that point leaves a
+  // duplicate that never clears until the run ends. Drop it as soon as it is
+  // steered — Pi has accepted it and started processing it. Withdrawn rows stay
+  // visible as an explicit record of the user's cancellation.
   const queuedMessages = projection.queuedMessages.filter(
-    (queuedMessage) => queuedMessage.status !== "processing",
+    (queuedMessage) =>
+      queuedMessage.status !== "processing" && queuedMessage.status !== "steered",
   );
   const { present, onExitTransitionEnd } = usePresenceList(
     queuedMessages,
@@ -66,7 +73,7 @@ export function QueuedMessageList({
 
   return (
     <div
-      className="mx-auto mb-3 grid w-full max-w-[44rem] gap-1.5"
+      className="mx-auto mb-3 grid w-full max-w-[var(--chat-reading-width)] gap-1.5"
       data-testid="queued-message-list"
     >
       {present.map(({ item: queuedMessage, key, motion }) => {

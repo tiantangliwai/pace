@@ -83,6 +83,26 @@
   --radius-container: 18px;
   --radius-page: 42px;
   --radius-chat: 42px;
+  /* Chat reading column. Kept at a comfortable 44rem on ordinary windows;
+     widened on large / maximized viewports so maximizing the window actually
+     gives the conversation more room instead of leaving it stranded in a
+     narrow center column. All chat surfaces read this one variable so the
+     messages, composer, queue and draft stay aligned. */
+  --chat-reading-width: 44rem;
+}
+
+@media (min-width: 1600px) {
+  :root,
+  [data-astryx-theme] {
+    --chat-reading-width: 56rem;
+  }
+}
+
+@media (min-width: 2200px) {
+  :root,
+  [data-astryx-theme] {
+    --chat-reading-width: 68rem;
+  }
 }
 
 /* Continuous-curvature (squircle) corners everywhere, iOS-style. Chromium

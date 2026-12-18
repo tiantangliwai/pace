@@ -4724,17 +4724,17 @@ describe("AgentWorkspaceSessionsPage", () => {
     expect(steerFromQueue).toHaveBeenCalledTimes(1);
     expect(steerRun).not.toHaveBeenCalled();
     expect(withdrawQueuedMessage).not.toHaveBeenCalled();
-    expect(await within(pendingQueue).findByText("Steered")).toBeInTheDocument();
-    expect(within(pendingQueue).queryByText("Withdrawn")).not.toBeInTheDocument();
-    expect(
-      within(pendingQueue).queryByRole("button", {
-        name: "Steer the run with this message",
-      }),
-    ).not.toBeInTheDocument();
+    // The Steer control bubble is now the durable record of an accepted steer;
+    // the transient "Steered" queue row clears as soon as Pi accepts it.
     expect(await within(liveChat).findByText("Steer")).toBeInTheDocument();
     expect(
       within(liveChat).getByText("Avoid changing the archive model."),
     ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Steered")).not.toBeInTheDocument());
+    expect(screen.queryByText("Withdrawn")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Steer the run with this message" }),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps steer text editable and shows a recoverable error when steer fails", async () => {
@@ -4834,7 +4834,7 @@ describe("AgentWorkspaceSessionsPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders Steered when the target was already processing before steer_from_queue returns", async () => {
+  it("clears the Steered row once the accepted steer lands even if the target was already processing", async () => {
     const user = userEvent.setup();
     const inner = createInMemoryPiRuntimeBridge({
       now: () => "2026-06-26T08:10:00.000Z",
@@ -4889,7 +4889,7 @@ describe("AgentWorkspaceSessionsPage", () => {
       releaseSteer?.();
     });
 
-    expect(await within(pendingQueue).findByText("Steered")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Steered")).not.toBeInTheDocument());
   });
 
   it("syncs the waiting-area and shows the error when steer_from_queue returns ok:false", async () => {
@@ -4991,8 +4991,8 @@ describe("AgentWorkspaceSessionsPage", () => {
 
     expect(draftComposer).toHaveClass("items-center", "justify-center");
     // One width from the draft through the Live Session, so the handoff never
-    // resizes the composer.
-    expect(emptyState).toHaveClass("max-w-[44rem]");
+    // resizes the composer. The value is a token that widens on large screens.
+    expect(emptyState).toHaveClass("max-w-[var(--chat-reading-width)]");
     expect(draftComposer.closest(".card")).toBeNull();
     expect(suggestionRoot).toHaveClass("prompt-suggestion--pill");
     expect(suggestionItems).toHaveClass("prompt-suggestion__items--pill");
