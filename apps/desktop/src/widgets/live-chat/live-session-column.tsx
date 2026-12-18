@@ -711,7 +711,7 @@ export function LiveSessionColumn({
       setStoppingSessionId((current) => (current === projection.id ? null : current));
     }
   };
-  const handleForkMessage = async (message: LiveMessage) => {
+  const handleForkMessage = async (message: LiveMessage, intent: "fork" | "revert" = "fork") => {
     if (
       !message.piEntryId ||
       !liveProjection?.piSessionId ||
@@ -728,20 +728,29 @@ export function LiveSessionColumn({
 
     const chatFork = isChatProjectId(liveProjection.projectId);
     const confirmed = window.confirm(
-      chatFork
+      intent === "revert"
         ? [
-            "Fork this message into a new Session?",
+            "Revert to this message?",
             "",
-            "Pace will create a separate Chat Session from this message boundary.",
-            "The selected message text will be pre-filled in the new composer.",
+            chatFork
+              ? "Pace will create a new Chat Session whose conversation starts at this message."
+              : "Pace will create a new Session at this message boundary. Git Projects use a managed worktree, restoring files to this point; the original Session is kept.",
+            "The message text will be pre-filled in the new composer.",
           ].join("\n")
-        : [
-            "Fork this message into a new Session?",
-            "",
-            "Pace will create a separate Session from this message boundary.",
-            "Git Projects use a managed worktree; non-Git Projects may reuse the foreground directory.",
-            "The selected message text will be pre-filled in the new composer.",
-          ].join("\n"),
+        : chatFork
+          ? [
+              "Fork this message into a new Session?",
+              "",
+              "Pace will create a separate Chat Session from this message boundary.",
+              "The selected message text will be pre-filled in the new composer.",
+            ].join("\n")
+          : [
+              "Fork this message into a new Session?",
+              "",
+              "Pace will create a separate Session from this message boundary.",
+              "Git Projects use a managed worktree; non-Git Projects may reuse the foreground directory.",
+              "The selected message text will be pre-filled in the new composer.",
+            ].join("\n"),
     );
 
     if (!confirmed) {
@@ -960,7 +969,14 @@ export function LiveSessionColumn({
                     liveProjection?.sessionFile &&
                     liveProjection.piSessionId &&
                     getRuntimeBridge().forkSession
-                      ? (forkMessage) => void handleForkMessage(forkMessage)
+                      ? (forkMessage) => void handleForkMessage(forkMessage, "fork")
+                      : undefined
+                  }
+                  onRevertMessage={
+                    liveProjection?.sessionFile &&
+                    liveProjection.piSessionId &&
+                    getRuntimeBridge().forkSession
+                      ? (revertMessage) => void handleForkMessage(revertMessage, "revert")
                       : undefined
                   }
                 />

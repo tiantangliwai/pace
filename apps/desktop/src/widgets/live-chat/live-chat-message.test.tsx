@@ -43,6 +43,26 @@ describe("LiveChatMessage prompt tokens", () => {
     expect(onForkMessage).toHaveBeenCalledWith(message);
   });
 
+  it("offers Revert to here alongside Fork when both handlers are present", async () => {
+    const user = userEvent.setup();
+    const onForkMessage = vi.fn();
+    const onRevertMessage = vi.fn();
+    const message = {
+      id: "req", role: "user" as const, body: "do the thing", piEntryId: "pi-entry-2",
+    };
+    render(
+      <LiveChatMessage
+        message={message}
+        onForkMessage={onForkMessage}
+        onRevertMessage={onRevertMessage}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Revert to here" }));
+    expect(onRevertMessage).toHaveBeenCalledWith(message);
+    await user.click(screen.getByRole("button", { name: "Fork from message" }));
+    expect(onForkMessage).toHaveBeenCalledWith(message);
+  });
+
   it("folds a complete Pi skill block without needing the skill in today's catalog", async () => {
     const user = userEvent.setup();
     const copy = vi.spyOn(navigator.clipboard, "writeText");

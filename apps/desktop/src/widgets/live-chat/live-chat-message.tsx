@@ -14,7 +14,7 @@ import {
 } from "@/shared/ui/chat/chat-tool";
 import { type ReactNode } from "react";
 import { Thumbnail } from "@astryxdesign/core/Thumbnail";
-import { GitBranch } from "@/shared/ui/icons";
+import { GitBranch, RefreshCw } from "@/shared/ui/icons";
 import { type CotStep, type CotView } from "@/entities/session/cot-view";
 import { toolDiffStatFromResult } from "@/entities/session/tool-diff-stat";
 import {
@@ -28,12 +28,14 @@ import { UserPromptContent } from "./user-prompt-content";
 export function LiveChatMessage({
   message,
   onForkMessage,
+  onRevertMessage,
   recovery,
   promptCommands,
   fileRefScope,
 }: {
   message: LiveMessage;
   onForkMessage?: (message: LiveMessage) => void;
+  onRevertMessage?: (message: LiveMessage) => void;
   recovery?: ReactNode;
   promptCommands?: readonly PromptCommand[];
   /**
@@ -55,6 +57,7 @@ export function LiveChatMessage({
 
   if (message.role === "user") {
     const canFork = Boolean(message.piEntryId && onForkMessage);
+    const canRevert = Boolean(message.piEntryId && onRevertMessage);
 
     return (
       <ChatMessage.User>
@@ -85,7 +88,7 @@ export function LiveChatMessage({
               ) : null}
             </ChatMessage.Bubble>
           ) : null}
-          {message.body || canFork ? (
+          {message.body || canFork || canRevert ? (
             <ChatMessageActions className="shrink-0">
               {message.body ? (
                 <ChatMessageActions.Copy
@@ -95,6 +98,15 @@ export function LiveChatMessage({
                     void navigator.clipboard?.writeText(message.body);
                   }}
                 />
+              ) : null}
+              {canRevert ? (
+                <ChatMessage.Action
+                  aria-label="Revert to here"
+                  tooltip="Revert to here"
+                  onPress={() => onRevertMessage?.(message)}
+                >
+                  <RefreshCw className="size-4" />
+                </ChatMessage.Action>
               ) : null}
               {canFork ? (
                 <ChatMessage.Action
