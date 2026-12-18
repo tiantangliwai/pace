@@ -4,6 +4,7 @@ import { DesignComponentBrowser, type ComponentExample } from "@/pages/design-co
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { PaceWordmark } from "@/shared/ui/pace-wordmark";
+import { ApprovalDialogContent } from "@/shared/ui/approval-dialog/approval-dialog";
 import { DotMatrix } from "@/shared/ui/dot-matrix";
 import { PiHeatmap } from "@/shared/ui/pi-heatmap";
 import { PiKpi } from "@/shared/ui/pi-kpi";
@@ -2985,7 +2986,44 @@ function ModelSelectorControlGallery() {
   );
 }
 
+function ApprovalDialogGallery() {
+  const base = {
+    id: 1, sessionId: "s", piSessionId: "pi", timeoutMs: 30_000,
+  };
+  return (
+    <GallerySection title="ApprovalDialog">
+      <VStack gap={4}>
+        <Variant caption="confirm">
+          <ApprovalDialogContent
+            request={{ ...base, kind: "confirm", title: "Allow tool?", message: "write_file to /repo/src" }}
+            onResolve={() => {}}
+          />
+        </Variant>
+        <Variant caption="select">
+          <ApprovalDialogContent
+            request={{
+              ...base, kind: "select", title: "Pick a server", message: "Several servers match",
+              options: [{ label: "alpha", value: "alpha" }, { label: "beta", value: "beta" }],
+            }}
+            onResolve={() => {}}
+          />
+        </Variant>
+        <Variant caption="input">
+          <ApprovalDialogContent
+            request={{
+              ...base, kind: "input", title: "Paste callback URL", message: "Open the browser and paste the URL",
+              placeholder: "http://localhost/…",
+            }}
+            onResolve={() => {}}
+          />
+        </Variant>
+      </VStack>
+    </GallerySection>
+  );
+}
+
 export const componentExamples: ComponentExample[] = [
+  { name: "ApprovalDialog", category: "Workspace & trajectory", description: "Narrow extension confirmation with allow-once/session/project and deny.", Preview: ApprovalDialogGallery },
   { name: "PaceWordmark", category: "Visual primitives", description: "Separated Pace brand lettering with theme-aware color.", Preview: PaceWordmarkGallery },
   { name: "PiKpi", category: "Data & metrics", description: "At-a-glance metrics, totals, deltas, and missing values.", Preview: PiKpiGallery },
   { name: "PiLineChart", category: "Data & metrics", description: "Single-series trend with crosshair hover, plus the decorative PiSparkline.", Preview: PiLineChartGallery },

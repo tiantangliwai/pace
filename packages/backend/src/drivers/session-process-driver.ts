@@ -1,6 +1,7 @@
 import { fork } from "node:child_process";
 import { statSync } from "node:fs";
 import type { RuntimeGatewaySnapshot } from "@pace/core";
+import type { ApprovalRequest } from "@pace/core";
 import type {
   CreateRuntimeSessionInput, ForkRuntimeSessionInput, PiRuntimeDriver,
   ResumeRuntimeSessionInput, RuntimeGatewayDriverEvent,
@@ -20,6 +21,7 @@ function startProcess(
   cwd: string,
   onEvent: (event: RuntimeGatewayDriverEvent) => void,
   onExit: (error: Error) => void,
+  onUiRequest?: (request: ApprovalRequest) => void,
 ) {
   // fork reports a missing cwd as `spawn <executable> ENOENT`, which reads like
   // a broken install; name the real cause (e.g. a deleted project) instead.
@@ -73,6 +75,10 @@ function startProcess(
       onEvent(message.event);
       return;
     }
+    if (message.type === "ui_request") {
+      onUiRequest?.(message.request);
+      return;
+    }
     if (message.type !== "response") return;
     const request = pending.get(message.id);
     if (!request) return;
@@ -94,6 +100,10 @@ function startProcess(
   };
   return {
     call,
+    resolveApproval(resolution: import("@pace/core").ApprovalResolution) {
+      if (exited || closing) return;
+      child.send({ type: "ui_response", resolution });
+    },
     close() {
       if (closure) return closure;
       closing = true;
@@ -148,6 +158,13 @@ export function createSessionProcessDriver(options: SessionProcessDriverOptions)
       failed.set(snapshot.piSessionId, snapshot);
       emit({ sessionId: input.sessionId, piSessionId: snapshot.piSessionId, type: "error",
         payload: { kind: "error", title: "Session process stopped", body: error.message } });
+    }, request => {
+      emit({
+        sessionId: request.sessionId || input.sessionId,
+        piSessionId: request.piSessionId,
+        type: "approval_requested",
+        payload: { ...request },
+      });
     });
     const expectedPiId = "piSessionId" in input && typeof input.piSessionId === "string" ? input.piSessionId : undefined;
     const root: Root = { process: child, piSessionId: expectedPiId, initialized: initialize(child).then(snapshot => {
@@ -204,6 +221,12 @@ export function createSessionProcessDriver(options: SessionProcessDriverOptions)
     stopRun: async input => processFor(input.piSessionId).call("stopRun", [input]),
     sendSubagent: async input => processFor(input.piSessionId).call("sendSubagent", [input]),
     stopSubagent: async input => processFor(input.piSessionId).call("stopSubagent", [input]),
+    async resolveApproval(input) {
+      // The request id is unique within a child process; route by the piSessionId
+      // stamped on the approval by the adapter.
+      const root = piRoots.get(input.piSessionId);
+      if (root) root.process.resolveApproval(input);
+    },
     configureModel: async input => processFor(input.piSessionId).call("configureModel", [input]),
     async refreshModelCatalog(sessionId?: string) {
       if (closing) throw new Error("Pi runtime driver is closing.");

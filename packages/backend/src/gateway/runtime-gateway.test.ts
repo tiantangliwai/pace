@@ -2857,3 +2857,65 @@ describe("send_subagent / stop_subagent", () => {
     expect((await creating).error).toBeUndefined();
   });
 });
+
+describe("approval resolution command", () => {
+  it("routes resolve_approval to the driver with a structured resolution", async () => {
+    const base = createFakeRuntimeDriver();
+    const resolveApproval = vi.fn(async () => {});
+    const driver = { ...base, resolveApproval };
+    const service = createRuntimeGatewayService({
+      driver, journal: createInMemorySessionEventJournal(), projections: createInMemorySessionProjectionStore(),
+    });
+    const response = await service.handleRequest({
+      id: "resolve-1", method: "resolve_approval",
+      params: { piSessionId: "pi-session-1", id: 7, confirmed: true, remember: "session" },
+    });
+    expect(response.error).toBeUndefined();
+    expect(resolveApproval).toHaveBeenCalledExactlyOnceWith({
+      id: 7, piSessionId: "pi-session-1", confirmed: true, remember: "session",
+    });
+  });
+
+  it("bypasses the session serial chain while a send_prompt is blocked", async () => {
+    const base = createFakeRuntimeDriver();
+    const entered = deferred();
+    const release = deferred();
+    const prompt = vi.fn(async (input: Parameters<typeof base.sendPrompt>[0]) => {
+      entered.resolve();
+      await release.promise;
+      return {
+        piSessionId: input.piSessionId,
+        type: "message_update" as const,
+        payload: { kind: "message", role: "user" as const, body: input.prompt },
+      };
+    });
+    const sendPrompt = vi.spyOn(base, "sendPrompt").mockImplementation(prompt);
+    const resolveApproval = vi.fn(async () => {});
+    const driver = { ...base, sendPrompt, resolveApproval };
+    const service = createRuntimeGatewayService({
+      driver, journal: createInMemorySessionEventJournal(), projections: createInMemorySessionProjectionStore(),
+    });
+    await service.handleRequest({
+      id: "create", method: "create_session",
+      params: { sessionId: "app-1", projectId: "p", cwd: "/repo" },
+    });
+    const sending = service.handleRequest({
+      id: "send", method: "send_prompt",
+      params: { sessionId: "app-1", piSessionId: "pi-session-1", prompt: "go" },
+    });
+    await entered.promise;
+
+    const responded = deferred();
+    void service.handleRequest({
+      id: "resolve", method: "resolve_approval",
+      params: { piSessionId: "pi-session-1", id: 1, confirmed: true },
+    }).then(() => responded.resolve());
+    const blocked = await Promise.race([
+      responded.promise.then(() => false),
+      new Promise<boolean>(resolve => setTimeout(() => resolve(true), 150)),
+    ]);
+    expect(blocked).toBe(false);
+    release.resolve();
+    await sending;
+  });
+});

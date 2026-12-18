@@ -148,6 +148,10 @@ _Avoid_: Session list, chat, control plane
 Pace 中负责创建、启动、切换、管理和观察 Agent Workspace 的产品层。它可以触发 agent 行为，因此不同于只读的飞行记录仪。它管的是 Agent Workspace，不是 Pi 的扩展体系；后者的管理面叫 Resource Management。
 _Avoid_: Flight recorder, passive observer, extension control plane
 
+**Approval**:
+Pace 为 Pi 扩展的 `ui.confirm` / `ui.select` / `ui.input` 提供的窄交互通道，不是通用 `ctx.ui` 桥。它把对话框请求作为 `approval_requested` 事件送到 renderer，由全局 Approval Dialog 呈现，用户选择后经 `resolve_approval` 命令回传；允许一次 / 本会话 / 本项目 / 拒绝四种决策，超时或无通道时 fail-closed（拒绝），不静默放行。TUI 专属方法（custom / setWidget / editor）保持 no-op。它只覆盖扩展主动征询的产品决策，不替代 Pi 自身的工具权限模型。
+_Avoid_: General ctx.ui bridge, permission DSL, tool sandbox
+
 **Pi Runtime**:
 Pace 唯一支持的 agent runtime，负责模型调用、工具执行、session 状态、配置加载和 Pi 原生扩展能力。Pace 不把其他 agent runtime 纳入产品边界。 Pi 自身的扩展层级（Package → Resource，Resource 分 Extension、Skill、Prompt、Theme 四类）词义以 Pi 为准，Pace 不扩展；下面的 **Package**、**Resource** 词条只是为了引用方便而复述 Pi 的定义。Pace 只命名扩展贡献的东西（如 Surface）和自己新增的取值（如 Origin 的 drop-in），不为贡献方另造名词（ADR-0032）。
 _Avoid_: Generic agent runtime, ACP agent, provider

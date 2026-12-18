@@ -22,6 +22,7 @@ import { UsagePage } from "@/pages/usage";
 import type { EnvironmentPreflightStatus } from "@pace/core";
 import { SessionProjectionsProvider } from "@/entities/session/use-session-projections";
 import { SessionNotifications } from "@/features/session-notifications";
+import { ApprovalDialog } from "@/shared/ui/approval-dialog/approval-dialog";
 import { startModelCatalogInvalidationBridge } from "@/entities/model/use-model-catalog";
 import { invoke, isElectronRuntime, onNavigateRequest } from "@/shared/runtime";
 import { InternationalizationProvider } from "@astryxdesign/core";
@@ -134,6 +135,7 @@ function LocalizedApp() {
         <Outlet />
       </PreflightGate>
       <SettingsDialog />
+      <ApprovalDialog />
     </InternationalizationProvider>
   );
 }

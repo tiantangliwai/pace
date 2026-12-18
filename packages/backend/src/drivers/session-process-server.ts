@@ -1,8 +1,9 @@
 import type { PiRuntimeDriver } from "../gateway/runtime-gateway";
 import type { SessionProcessMessage } from "./session-process-protocol";
+import type { ChildApprovalBridge } from "./session-process-approval";
 
 /** The channel carries the existing driver commands, never plugin objects. */
-export function serveSessionProcess(driver: PiRuntimeDriver) {
+export function serveSessionProcess(driver: PiRuntimeDriver, approval?: ChildApprovalBridge) {
   let started = false;
   let closing = false;
   let shutdown: Promise<void> | undefined;
@@ -20,6 +21,10 @@ export function serveSessionProcess(driver: PiRuntimeDriver) {
   };
   driver.onEvent(event => send({ type: "event", event }));
   process.on("message", async (message: SessionProcessMessage) => {
+    if (message.type === "ui_response") {
+      approval?.resolveUiResponse(message.resolution);
+      return;
+    }
     if (message.type !== "request") return;
     const { id, method, args } = message;
     if (method === "dispose") {

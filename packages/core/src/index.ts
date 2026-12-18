@@ -191,6 +191,15 @@ export {
   type BrowserComment,
 } from "./browser-annotation";
 
+export {
+  APPROVAL_TIMEOUT_MS,
+  type ApprovalKind,
+  type ApprovalOption,
+  type ApprovalRequest,
+  type ApprovalRememberScope,
+  type ApprovalResolution,
+} from "./approval";
+
 export type {
   McpExposure,
   McpServerState,

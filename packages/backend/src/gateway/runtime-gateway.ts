@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { access } from "node:fs/promises";
 import type {
+  ApprovalResolution,
   PromptCommand,
   RuntimeGatewayEventEnvelope,
   RuntimeGatewayEventInput,
@@ -149,6 +150,8 @@ export type PiRuntimeDriver = {
   stopRun(input: StopRunInput): Promise<RuntimeGatewayDriverEvent>;
   sendSubagent?(input: SendSubagentInput): Promise<{ ok: true }>;
   stopSubagent?(input: StopSubagentInput): Promise<{ ok: true }>;
+  /** Resolves a pending ui.confirm/select/input raised by a session process. */
+  resolveApproval?(input: ApprovalResolution & { piSessionId: string }): Promise<void>;
   configureModel?(input: ConfigureRuntimeModelInput): Promise<RuntimeModelControls>;
   /**
    * Re-read each live session's model catalog from local credentials.
@@ -359,7 +362,10 @@ export function createRuntimeGatewayService(
             : (await options.projections.list()).find(record => record.piSessionId === piSessionId);
           if (projection?.piSessionId === piSessionId) sessionIdsByPiSessionId.set(piSessionId, projection.sessionId);
         }
-        const bypassQueue = ["stop_run", "send_subagent", "stop_subagent", "get_runtime_snapshot", "resolve_tool_schemas"].includes(request.method);
+        // resolve_approval must bypass the session serial chain: the request it
+        // unblocks is often the very send_prompt holding that chain. Queueing
+        // behind it would deadlock the approval dialog.
+        const bypassQueue = ["stop_run", "send_subagent", "stop_subagent", "get_runtime_snapshot", "resolve_tool_schemas", "resolve_approval"].includes(request.method);
         // Enqueueing a follow-up is an in-memory operation ordered by the
         // adapter's own withQueueWrite lock. It must not wait behind the
         // send_prompt that started the current run: that RPC legitimately waits
@@ -703,6 +709,22 @@ async function dispatchRuntimeGatewayRequest(input: {
         piSessionId,
         ...target,
       });
+    }
+    case "resolve_approval": {
+      if (!input.driver.resolveApproval) {
+        throw new Error('Runtime driver does not support "resolve_approval".');
+      }
+      const piSessionId = requiredString(params.piSessionId, "piSessionId");
+      if (typeof params.id !== "number") throw new Error("id is required");
+      const resolution: ApprovalResolution & { piSessionId: string } = {
+        id: params.id,
+        piSessionId,
+        ...(typeof params.confirmed === "boolean" ? { confirmed: params.confirmed } : {}),
+        ...(typeof params.value === "string" || params.value === null ? { value: params.value } : {}),
+        ...(typeof params.remember === "string" ? { remember: params.remember as ApprovalResolution["remember"] } : {}),
+      };
+      await input.driver.resolveApproval(resolution);
+      return { ok: true };
     }
     case "configure_model": {
       if (!input.driver.configureModel) {

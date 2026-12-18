@@ -15,6 +15,8 @@ import {
   shouldGenerateSessionTitle,
 } from "./session-auto-title";
 import type {
+  ApprovalRequest,
+  ApprovalResolution,
   PromptCommand,
   RuntimeContextUsage,
   RuntimeFollowUpMode,
@@ -208,11 +210,15 @@ export type PublicPiSdkModule = {
   };
 };
 
+export type ApprovalRequester = (request: ApprovalRequest) => Promise<ApprovalResolution>;
+
 export type PublicPiSdkRuntimeFactoryOptions = {
   sdk: PublicPiSdkModule;
   now?: () => string;
   sessionOptions?: Omit<PublicPiSdkCreateAgentSessionOptions, "cwd">;
   sessionOptionsFor?(input: CreateRuntimeSessionInput): Promise<Partial<PublicPiSdkCreateAgentSessionOptions>>;
+  /** Routes a narrow ui.confirm/select/input request to the user (ADR-0046 gap). */
+  requestApproval?: ApprovalRequester;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -732,6 +738,7 @@ export function createPublicPiSdkRuntimeFactory(
       input,
       now,
       resourceLoader: sessionOptions.resourceLoader,
+      requestApproval: options.requestApproval,
       ...(await options.sdk.createAgentSession(sessionOptions)),
     });
   };
@@ -768,6 +775,7 @@ export function createPublicPiSdkRuntimeResumer(
       input,
       now,
       resourceLoader: sessionOptions.resourceLoader,
+      requestApproval: options.requestApproval,
       session,
       extensionsResult,
     });
@@ -826,6 +834,7 @@ export function createPublicPiSdkRuntimeForker(
         input,
         now: options.now ?? (() => new Date().toISOString()),
         resourceLoader: sessionOptions.resourceLoader,
+        requestApproval: options.requestApproval,
         session,
         extensionsResult,
       }),
@@ -889,6 +898,91 @@ function childSessionIdFromSessionFileHeader(sessionFile: string): string | unde
   }
 }
 
+/**
+ * Narrow uiContext for Pi extensions: only the dialog + notification methods
+ * are wired. TUI-only methods (custom/setWidget/editor/theme/...) stay no-op,
+ * preserving the historical "no general ctx.ui bridge" decision while fixing
+ * the silent permission flip where confirm() always returned false and
+ * select() always returned undefined (ADR-0046, rp-extension-ui parity).
+ */
+function createNarrowUiContext(options: {
+  sessionId: string;
+  piSessionId: string;
+  requestApproval?: ApprovalRequester;
+  emit: (event: PiSdkRuntimeEvent) => void;
+}): Record<string, unknown> {
+  let nextId = 1;
+  const dialog = async (
+    kind: "confirm" | "select" | "input",
+    title: string,
+    message: string,
+    extra: Partial<ApprovalRequest> = {},
+  ): Promise<boolean | string | undefined> => {
+    if (!options.requestApproval) {
+      // No host channel: fail closed. A permission gate must never be treated
+      // as approved just because the desktop shell cannot show a dialog.
+      return kind === "confirm" ? false : undefined;
+    }
+    const request: ApprovalRequest = {
+      id: nextId++,
+      sessionId: options.sessionId,
+      piSessionId: options.piSessionId,
+      kind,
+      title,
+      message,
+      timeoutMs: extra.timeoutMs ?? 30_000,
+      ...(extra.options ? { options: extra.options } : {}),
+      ...(extra.placeholder !== undefined ? { placeholder: extra.placeholder } : {}),
+    };
+    const resolution: ApprovalResolution = await options.requestApproval(request);
+    if (kind === "confirm") return resolution.confirmed === true;
+    return resolution.value ?? undefined;
+  };
+  const ui: Record<string, unknown> = {
+    confirm: (title: string, message: string) => dialog("confirm", title, message),
+    select: (title: string, options: string[], _opts?: unknown) =>
+      dialog("select", title, "", {
+        options: options.map((label) => ({ label, value: label })),
+      }),
+    input: (title: string, placeholder?: string) => dialog("input", title, "", { placeholder }),
+    notify: (message: string, type?: string) => {
+      options.emit({
+        piSessionId: options.piSessionId,
+        type: "extension_notification",
+        payload: {
+          type: "extension_notification",
+          message,
+          level: type ?? "info",
+          surface: "chat",
+          origin: "sdk",
+        },
+      });
+    },
+  };
+  // TUI-only / cosmetic methods: explicit no-ops so an extension calling them
+  // never throws. This is the same surface the SDK's noOpUIContext provides.
+  const noop = () => {};
+  const noopAsync = async () => undefined;
+  for (const name of [
+    "setStatus", "setWidget", "setFooter", "setHeader", "setTitle",
+    "pasteToEditor", "setEditorText", "addAutocompleteProvider",
+    "setEditorComponent", "setWorkingMessage", "setWorkingVisible",
+    "setWorkingIndicator", "setHiddenThinkingLabel", "setToolsExpanded",
+  ]) {
+    ui[name] = noop;
+  }
+  for (const name of ["custom", "editor", "onTerminalInput"]) {
+    ui[name] = noopAsync;
+  }
+  ui.getEditorText = () => "";
+  ui.getEditorComponent = () => undefined;
+  ui.getToolsExpanded = () => false;
+  ui.getAllThemes = () => [];
+  ui.getTheme = () => undefined;
+  ui.setTheme = () => ({ success: false, error: "unsupported" });
+  return ui;
+}
+
 async function createPublicPiSdkRuntime(context: {
   input:
     | CreateRuntimeSessionInput
@@ -898,6 +992,7 @@ async function createPublicPiSdkRuntime(context: {
   session: PublicPiSdkAgentSession;
   extensionsResult?: { errors: Array<{ path: string; error: string }> };
   resourceLoader?: unknown;
+  requestApproval?: ApprovalRequester;
 }): Promise<PiSdkSessionRuntime> {
     const { session } = context;
     const now = context.now;
@@ -1685,13 +1780,25 @@ async function createPublicPiSdkRuntime(context: {
       for (const error of context.extensionsResult?.errors ?? []) {
         reportExtensionError("extension_load_error", error.path, error.error);
       }
-      await session.bindExtensions?.({
-        onError: (error) => reportExtensionError(
+      // The narrow uiContext deliberately implements only dialog + notify
+      // methods; the SDK fills the rest with its own no-op defaults. Typed
+      // structurally at the boundary because Pace's session interface mirrors
+      // only the subset of ExtensionBindings it uses.
+      const bindings = {
+        onError: (error: { extensionPath: string; event: string; error: string }) => reportExtensionError(
           "extension_error",
           error.extensionPath,
           `${error.event}: ${error.error}`,
         ),
-      });
+        uiContext: createNarrowUiContext({
+          sessionId: context.input.sessionId,
+          piSessionId: session.sessionId,
+          requestApproval: context.requestApproval,
+          emit,
+        }),
+        mode: "rpc",
+      };
+      await session.bindExtensions?.(bindings);
       runtime.status = statusFromSession({ session, promptCompleted, stopped });
       runtime.modelControls = modelControlsFromSession(session);
       runtime.followUpMode = followUpModeFromSession(session);

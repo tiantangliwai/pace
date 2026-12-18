@@ -27,6 +27,10 @@ export type UiRegion = {
 
 export const uiRegions: UiRegion[] = [
   {
+    term: "Approval",
+    match: { components: ["ApprovalDialog", "ApprovalDialogContent"], testIds: ["approval-dialog"] },
+  },
+  {
     term: "Project Sidebar",
     match: { components: ["ProjectNavigation"], testIds: ["sidebar-projects"] },
   },

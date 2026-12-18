@@ -1124,6 +1124,7 @@ function isRuntimeGatewayMethod(method: string) {
     method === "stop_run" ||
     method === "send_subagent" ||
     method === "stop_subagent" ||
+    method === "resolve_approval" ||
     method === "configure_model" ||
     method === "resolve_tool_schemas" ||
     method === "archive_session" ||
