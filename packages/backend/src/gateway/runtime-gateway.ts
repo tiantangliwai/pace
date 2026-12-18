@@ -1147,7 +1147,12 @@ function identityHighWaterFromJournal(events: RuntimeGatewayEventEnvelope[], piS
         const match = /^(\d+)(?=:|$)/.exec(suffix);
         if (match) {
           const number = Number(match[1]);
-          if (!Number.isSafeInteger(number) || number >= Number.MAX_SAFE_INTEGER) throw new Error("Session run identity exceeds the safe range.");
+          // A foreign/corrupted identity beyond the safe range cannot be
+          // represented exactly. Ignore it rather than throwing: the session
+          // log is the source of truth and must stay resumable even if one
+          // event carries an absurd id (ADR-0021). Skipping only risks a lower
+          // watermark for that one event; aborting would strand the session.
+          if (!Number.isSafeInteger(number)) continue;
           runSeq = Math.max(runSeq, number);
         }
       }
@@ -1155,7 +1160,8 @@ function identityHighWaterFromJournal(events: RuntimeGatewayEventEnvelope[], piS
         const suffix = value.slice(userPrefix.length);
         if (/^\d+$/.test(suffix)) {
           const number = Number(suffix);
-          if (!Number.isSafeInteger(number) || number >= Number.MAX_SAFE_INTEGER) throw new Error("Session user identity exceeds the safe range.");
+          // nextUserIndex stores number + 1, so leave one step of headroom.
+          if (!Number.isSafeInteger(number) || number >= Number.MAX_SAFE_INTEGER) continue;
           nextUserIndex = Math.max(nextUserIndex, number + 1);
         }
       }

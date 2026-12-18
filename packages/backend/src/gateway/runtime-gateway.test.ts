@@ -265,6 +265,47 @@ it("resumes above journal run and synthetic-user high waters even after context 
   expect.soft((response.result as { payload: { messageId: string } }).payload.messageId).toBe(`pi-sdk:${piSessionId}:user:12`);
 });
 
+it("resume ignores out-of-safe-range journal identities instead of throwing", async () => {
+  // A corrupted/foreign event can carry an absurd numeric suffix. Parsing it
+  // must not strand the session: the journal is the source of truth and has
+  // to stay resumable. The normal high-water entries still take effect.
+  const piSessionId = "pi-huge-id";
+  const journal = createInMemorySessionEventJournal();
+  const events = [
+    { type: "run", runId: `${piSessionId}:run-90071992547409999`, phase: "end", trigger: "prompt", outcome: "completed", origin: "sdk", surface: "hidden" },
+    { type: "run", runId: `${piSessionId}:run-7`, phase: "end", trigger: "prompt", outcome: "completed", origin: "sdk", surface: "hidden" },
+    { kind: "message", role: "user", body: "huge", messageId: `pi-sdk:${piSessionId}:user:90071992547409999` },
+    { kind: "message", role: "user", body: "prior", messageId: `pi-sdk:${piSessionId}:user:11` },
+  ];
+  events.forEach((payload, index) => journal.append({
+    id: `history-${index}`, seq: index + 1, sessionId: "app-huge", piSessionId,
+    type: "history", ts: "2026-07-02T10:00:00.000Z", payload,
+  }));
+  let listener: ((event: unknown) => void) | undefined;
+  const sessionManager = { getCwd: () => "/repo" };
+  const session = {
+    sessionId: piSessionId, isStreaming: false, messages: [{ role: "user", content: "retained" }],
+    sessionManager,
+    prompt: async () => { listener?.({ type: "agent_start" }); },
+    abort: async () => {}, dispose: () => {},
+    subscribe: (callback: (event: unknown) => void) => { listener = callback; return () => {}; },
+  };
+  const runtimeResumer = createPublicPiSdkRuntimeResumer({ sdk: {
+    SessionManager: { open: () => sessionManager }, createAgentSession: async () => ({ session }),
+  } });
+  const service = createRuntimeGatewayService({ driver: createPiSdkDriver({ runtimeResumer }), journal });
+  const emitted: RuntimeGatewayDriverEvent[] = [];
+  service.onEvent(({ event }) => emitted.push(event));
+  const resumed = await service.handleRequest({ id: "resume", method: "resume_session", params: {
+    sessionId: "app-huge", projectId: "project", piSessionId, sessionFile: "synthetic.jsonl", cwd: "/repo",
+  } });
+  expect(resumed.error).toBeUndefined();
+  const response = await service.handleRequest({ id: "prompt", method: "send_prompt", params: { piSessionId, prompt: "new" } });
+  expect(response.error).toBeUndefined();
+  expect.soft(emitted.find(event => event.payload.type === "run")?.payload.runId).toBe(`${piSessionId}:run-8`);
+  expect.soft((response.result as { payload: { messageId: string } }).payload.messageId).toBe(`pi-sdk:${piSessionId}:user:12`);
+});
+
 it("seeds fork identities from copied history only, before the runtime starts", async () => {
   const source = "pi-source";
   const target = "pi-fork";
