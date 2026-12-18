@@ -1428,6 +1428,139 @@ describe("AgentWorkspaceSessionsPage", () => {
     expect(invoke).not.toHaveBeenCalledWith("resume_session", expect.anything());
   });
 
+  it("switching between persisted Sessions across the Chats and Project groups loads each history", async () => {
+    const user = userEvent.setup();
+    const persistedA = {
+      sessionId: "persisted-session-1",
+      runtimeId: "pi-sdk:persisted-session-1",
+      piSessionId: "pi-session-persisted-1",
+      projectId: pigProjectPath,
+      initialPrompt: "Cold session A",
+      cwd: pigProjectPath,
+      status: "idle",
+      sessionFile: "/Users/void/.pi/agent/sessions/pig/pi-session-persisted-1.jsonl",
+      checkout: {
+        mode: "foreground-local",
+        root: pigProjectPath,
+        runtimeCwd: pigProjectPath,
+      },
+      updatedAt: "2026-07-03T10:00:00.000Z",
+    };
+    const persistedB = {
+      ...persistedA,
+      sessionId: "persisted-session-2",
+      runtimeId: "pi-sdk:persisted-session-2",
+      piSessionId: "pi-session-persisted-2",
+      initialPrompt: "Cold session B",
+      sessionFile: "/Users/void/.pi/agent/sessions/pig/pi-session-persisted-2.jsonl",
+      updatedAt: "2026-07-04T10:00:00.000Z",
+    };
+    const persistedChat = {
+      ...persistedA,
+      sessionId: "persisted-session-chat",
+      runtimeId: "pi-sdk:persisted-session-chat",
+      piSessionId: "pi-session-persisted-chat",
+      projectId: "chat",
+      initialPrompt: "Cold chat session",
+      sessionFile: "/Users/void/.pi/agent/sessions/chat/pi-session-persisted-chat.jsonl",
+      updatedAt: "2026-07-05T10:00:00.000Z",
+    };
+    const invoke = vi.fn(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "list_session_projections") {
+        return [persistedA, persistedB, persistedChat];
+      }
+
+      if (command === "get_runtime_snapshot") {
+        const base = args?.piSessionId === "pi-session-persisted-2"
+          ? persistedB
+          : args?.piSessionId === "pi-session-persisted-chat"
+            ? persistedChat
+            : persistedA;
+        const isB = args?.piSessionId === "pi-session-persisted-2";
+        const isChat = args?.piSessionId === "pi-session-persisted-chat";
+
+        return {
+          ...base,
+          events: [
+            {
+              id: isChat ? "evt-chat-user" : isB ? "evt-b-user" : "evt-a-user",
+              seq: 1,
+              sessionId: base.sessionId,
+              piSessionId: base.piSessionId,
+              type: "message_update",
+              ts: base.updatedAt,
+              payload: {
+                kind: "message",
+                role: "user",
+                body: isChat ? "History for chat" : isB ? "History for B" : "History for A",
+              },
+            },
+          ],
+        };
+      }
+
+      throw new Error(`unexpected backend command ${command}`);
+    });
+    window.pace = {
+      invoke: invoke as unknown as NonNullable<typeof window.pace>["invoke"],
+      onBackendEvent: vi.fn(() => vi.fn()),
+      onBrowserEvent: vi.fn(() => vi.fn()),
+      onUpdateEvent: vi.fn(() => vi.fn()),
+      onWindowFocusChanged: vi.fn(() => vi.fn()),
+      onNavigateRequest: vi.fn(() => vi.fn()),
+    };
+
+    const { router } = renderProjectSessions();
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("get_runtime_snapshot", {
+        sessionId: "persisted-session-2",
+        piSessionId: "pi-session-persisted-2",
+      });
+    });
+    expect(await screen.findByText("History for B")).toBeInTheDocument();
+
+    await user.click(await findSidebarSessionRow("Cold session A"));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("get_runtime_snapshot", {
+        sessionId: "persisted-session-1",
+        piSessionId: "pi-session-persisted-1",
+      });
+    });
+    expect(await screen.findByText("History for A")).toBeInTheDocument();
+
+    // The regression: a sidebar click on a Chats-group Session right after a
+    // Project-Group Session. The consume effect used to trust the route's
+    // (still stale) projectId and yank the navigation back, so the Chats
+    // Session never opened and its history never loaded.
+    const chatsGroup = await screen.findByTestId("sidebar-chats");
+    const chatRow = within(chatsGroup)
+      .queryAllByRole("button")
+      .find((candidate) => (candidate.textContent ?? "").includes("Cold chat session"));
+    expect(chatRow).toBeTruthy();
+    await user.click(chatRow as HTMLElement);
+
+    expect(router.state.location.pathname).toBe("/projects/chat/sessions");
+    expect(router.state.location.search).toEqual({});
+    expect(await screen.findByText("History for chat")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("session-history-status"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(chatsGroup)
+        .queryAllByRole("button")
+        .find((candidate) => (candidate.textContent ?? "").includes("Cold chat session")),
+    ).toHaveAttribute("aria-current", "page");
+
+    // And back: a Project-Group Session opens from the Chats page.
+    await user.click(await findSidebarSessionRow("Cold session A"));
+    expect(await screen.findByText("History for A")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(
+      `/projects/${encodeURIComponent(pigProjectPath)}/sessions`,
+    );
+  });
+
   it("loads journal history even when the Pi context file is missing", async () => {
     const user = userEvent.setup();
     const invoke = vi.fn(async (command: string) => {
@@ -2994,6 +3127,118 @@ describe("AgentWorkspaceSessionsPage", () => {
       expect(synced[2]).toHaveAttribute("data-withdrawn");
     });
     expect(await screen.findByText("follow-up failed")).toBeInTheDocument();
+  });
+
+  it("DIAG queued follow-up lifecycle display", async () => {
+    const user = userEvent.setup();
+    const inner = createInMemoryPiRuntimeBridge({
+      now: () => "2026-06-26T08:10:00.000Z",
+    });
+    let agentListener:
+      | ((entry: { seq: number; timestamp: string; event: Record<string, unknown> }) => void)
+      | undefined;
+    let agentSeq = 0;
+    const bridge = {
+      ...inner,
+      subscribeToAgentEvents: (
+        piSessionId: string,
+        listener: (entry: { seq: number; timestamp: string; event: Record<string, unknown> }) => void,
+      ) => {
+        agentListener = listener;
+        return inner.subscribeToAgentEvents(piSessionId, listener as Parameters<typeof inner.subscribeToAgentEvents>[1]);
+      },
+    };
+    const agent = (event: Record<string, unknown>, timestamp: string) => {
+      act(() => {
+        agentListener?.({ seq: (agentSeq += 1), timestamp, event: event as never });
+      });
+    };
+    await renderRunningQueue(bridge);
+
+    const dump = (label: string) => {
+      const strip = document.querySelector('[data-testid="queued-message-list"]');
+      const bubbles = [
+        ...document.querySelectorAll(
+          '[data-slot="chat-message-user"], [data-slot="chat-message-assistant"]',
+        ),
+      ];
+      console.log(
+        `=== ${label} ===\nstrip: ${strip ? strip.textContent : "(none)"}\nstripCards: ${[
+          ...document.querySelectorAll('[data-testid="chat-queued-message"]'),
+        ]
+          .map(
+            (card) =>
+              `${card.getAttribute("data-queued-message-id")}(presence=${card.getAttribute("data-presence") ?? "none"},hidden=${card.getAttribute("aria-hidden") ?? "no"})`,
+          )
+          .join(", ")}\nconv: ${bubbles
+          .map((bubble) => `${bubble.getAttribute("data-slot")}:${bubble.textContent?.slice(0, 60)}`)
+          .join(" | ")}`,
+      );
+    };
+
+    // Run 1: streaming answer, then completes.
+    agent(
+      { type: "run", runId: "pi-session-active:run-1", phase: "start", trigger: "prompt", surface: "hidden", origin: "sdk" },
+      "2026-06-26T08:05:00.000Z",
+    );
+    agent(
+      { type: "message", runId: "pi-session-active:run-1", turnId: "t1", messageId: "m1", role: "assistant", phase: "start", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:01.000Z",
+    );
+    agent(
+      { type: "message_part", runId: "pi-session-active:run-1", turnId: "t1", messageId: "m1", partId: "m1:p0", partType: "text", phase: "update", bodyMode: "delta", body: "First answer", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:02.000Z",
+    );
+    dump("RUN1 STREAMING");
+
+    typeIntoPrompt(getPromptInput(undefined, { placeholder: "Queue the next task…" }), "Second task");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    typeIntoPrompt(getPromptInput(undefined, { placeholder: "Queue the next task…" }), "Third task");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    dump("AFTER QUEUE (run1 still streaming)");
+
+    agent(
+      { type: "message", runId: "pi-session-active:run-1", turnId: "t1", messageId: "m1", role: "assistant", phase: "end", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:03.000Z",
+    );
+    agent(
+      { type: "run", runId: "pi-session-active:run-1", phase: "end", trigger: "prompt", outcome: "completed", surface: "hidden", origin: "sdk" },
+      "2026-06-26T08:05:04.000Z",
+    );
+    dump("RUN1 ENDED (2 pending)");
+
+    const cards = () => [
+      ...document.querySelectorAll('[data-testid="chat-queued-message"]'),
+    ];
+    const firstId = cards()[0]?.getAttribute("data-queued-message-id") ?? "";
+    act(() => {
+      bridge.consumeQueuedMessage(firstId);
+    });
+    dump("FIRST CONSUMED (processing)");
+
+    agent(
+      { type: "run", runId: "pi-session-active:run-2", phase: "start", trigger: "follow_up", surface: "hidden", origin: "sdk" },
+      "2026-06-26T08:05:05.000Z",
+    );
+    agent(
+      { type: "message", runId: "pi-session-active:run-2", turnId: "t2", messageId: "u2", role: "user", phase: "start", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:05.100Z",
+    );
+    agent(
+      { type: "message", runId: "pi-session-active:run-2", turnId: "t2", messageId: "u2", role: "user", phase: "end", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:05.200Z",
+    );
+    agent(
+      { type: "message", runId: "pi-session-active:run-2", turnId: "t3", messageId: "m2", role: "assistant", phase: "start", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:05.300Z",
+    );
+    agent(
+      { type: "message_part", runId: "pi-session-active:run-2", turnId: "t3", messageId: "m2", partId: "m2:p0", partType: "text", phase: "update", bodyMode: "delta", body: "Second answer", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:05.400Z",
+    );
+    dump("RUN2 STREAMING");
+
+    expect(true).toBe(true);
   });
 
   it("syncs waiting-area order and statuses when reorder returns ok:false", async () => {

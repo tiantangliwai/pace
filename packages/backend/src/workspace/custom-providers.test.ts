@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -131,5 +131,140 @@ describe("custom providers — image input", () => {
       api: "openai-completions",
       models: [{ id: "keep-model", input: ["text", "image"] }],
     });
+  });
+});
+
+describe("custom providers — API key preservation", () => {
+  it("keeps the stored key when an edit leaves the key blank", async () => {
+    await service.upsert(input([{ id: "vision" }]));
+
+    const edited = { ...input([{ id: "vision" }]), name: "Renamed", apiKey: "" };
+    const report = await service.upsert(edited);
+    expect(report.errors).toEqual([]);
+
+    const config = (await stored()).providers as Record<
+      string,
+      { apiKey: string }
+    >;
+    expect(config["my-proxy"].apiKey).toBe("sk-test");
+    expect(report.providers[0].keyHint).toBe("…test");
+  });
+
+  it("replaces the key when a new one is entered", async () => {
+    await service.upsert(input([{ id: "vision" }]));
+    await service.upsert({ ...input([{ id: "vision" }]), apiKey: "sk-new" });
+
+    const config = (await stored()).providers as Record<
+      string,
+      { apiKey: string }
+    >;
+    expect(config["my-proxy"].apiKey).toBe("sk-new");
+  });
+});
+
+describe("custom providers — fetchModels", () => {
+  const savedFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = savedFetch;
+  });
+
+  function stubFetch(payload: unknown, status = 200) {
+    const fetchMock = vi.fn(
+      async (_url: string | URL, _init?: RequestInit) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => payload,
+      }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+
+  it("lists the models a provider advertises, reusing the stored key", async () => {
+    await service.upsert(input([{ id: "vision" }]));
+    const fetchMock = stubFetch({
+      data: [
+        { id: "m-one" },
+        { id: "m-two", display_name: "Model Two", context_window: 200000 },
+      ],
+    });
+
+    const result = await service.fetchModels({
+      baseUrl: "https://api.example.com/v1/",
+      apiFormat: "openai-completions",
+      providerId: "my-proxy",
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.models).toEqual([
+      { id: "m-one" },
+      { id: "m-two", name: "Model Two", contextWindow: 200000 },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.example.com/v1/models",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer sk-test" }),
+      }),
+    );
+  });
+
+  it("sends Anthropic headers for anthropic-messages", async () => {
+    const fetchMock = stubFetch({ data: [{ id: "claude-x" }] });
+
+    const result = await service.fetchModels({
+      baseUrl: "https://api.anthropic.com/v1",
+      apiFormat: "anthropic-messages",
+      apiKey: "sk-ant",
+    });
+    expect(result.models).toEqual([{ id: "claude-x" }]);
+    const init = fetchMock.mock.calls[0][1] as RequestInit & {
+      headers: Record<string, string>;
+    };
+    expect(init.headers["x-api-key"]).toBe("sk-ant");
+    expect(init.headers["anthropic-version"]).toBe("2023-06-01");
+    expect(init.headers.Authorization).toBeUndefined();
+  });
+
+  it("fetches without auth headers when no key is known", async () => {
+    const fetchMock = stubFetch({ data: [{ id: "local-model" }] });
+
+    const result = await service.fetchModels({
+      baseUrl: "http://127.0.0.1:11434/v1",
+      apiFormat: "openai-completions",
+    });
+    expect(result.models).toEqual([{ id: "local-model" }]);
+    const init = fetchMock.mock.calls[0][1] as RequestInit & {
+      headers: Record<string, string>;
+    };
+    expect(init.headers.Authorization).toBeUndefined();
+  });
+
+  it("surfaces HTTP errors and malformed payloads", async () => {
+    stubFetch({}, 401);
+    const failed = await service.fetchModels({
+      baseUrl: "https://api.example.com/v1",
+      apiFormat: "openai-completions",
+      apiKey: "sk-test",
+    });
+    expect(failed.models).toEqual([]);
+    expect(failed.errors[0]).toContain("responded 401");
+
+    stubFetch({ unexpected: true });
+    const empty = await service.fetchModels({
+      baseUrl: "https://api.example.com/v1",
+      apiFormat: "openai-completions",
+      apiKey: "sk-test",
+    });
+    expect(empty.models).toEqual([]);
+    expect(empty.errors).toEqual([]);
+  });
+
+  it("rejects a bad base URL before calling the provider", async () => {
+    const result = await service.fetchModels({
+      baseUrl: "not a url",
+      apiFormat: "openai-completions",
+    });
+    expect(result.models).toEqual([]);
+    expect(result.errors[0]).toContain("not a valid URL");
   });
 });

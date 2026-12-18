@@ -75,6 +75,24 @@ export type CustomProviderUpsertInput = {
   models: CustomProviderModel[];
 };
 
+/** Ask a provider which models it advertises at its /models endpoint. */
+export type CustomProviderFetchModelsInput = {
+  baseUrl: string;
+  apiFormat: CustomProviderApiFormat;
+  /**
+   * Key for this request. When blank and `providerId` is set, the key already
+   * stored for that provider is used instead — the edit form never echoes
+   * secrets back, so it cannot resend them.
+   */
+  apiKey?: string;
+  providerId?: string;
+};
+
+export type CustomProviderFetchModelsResult = {
+  models: CustomProviderModel[];
+  errors: string[];
+};
+
 function maskKey(key: string): string {
   const trimmed = key.trim();
   if (!trimmed) return "";

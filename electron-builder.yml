@@ -97,9 +97,14 @@ win:
 
 nsis:
   artifactName: ${productName}-${version}-win-x64.${ext}
-  oneClick: false
+  # One-click install into the per-user directory (perMachine: false). The
+  # remembered location makes every later build an in-place update instead of
+  # a directory-picker wizard (reported: installer always asked for a folder).
+  oneClick: true
   perMachine: false
-  allowToChangeInstallationDirectory: true
+  # With oneClick there is no directory page; the flag must stay false or
+  # electron-builder falls back to the assisted installer.
+  allowToChangeInstallationDirectory: false
   installerLanguages:
     - zh_CN
     - en_US

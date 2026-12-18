@@ -12,6 +12,15 @@ beforeEach(() => {
   invoke = vi.fn(async (command: string) => {
     if (command === "list_custom_providers") return emptyReport;
     if (command === "upsert_custom_provider") return emptyReport;
+    if (command === "fetch_custom_provider_models") {
+      return {
+        models: [
+          { id: "gpt-4o" },
+          { id: "m-two", name: "Model Two" },
+        ],
+        errors: [],
+      };
+    }
     throw new Error(`unexpected backend command ${command}`);
   });
   window.pace = {
@@ -81,5 +90,67 @@ describe("custom provider form — image input multi-select", () => {
         }),
       );
     });
+  });
+
+  it("fetches the provider's model list and merges the new ids", async () => {
+    const user = userEvent.setup();
+    renderSection();
+
+    await user.click(await screen.findByRole("button", { name: "Add provider" }));
+    await user.type(screen.getByRole("textbox", { name: "Provider ID" }), "my-proxy");
+    await user.type(screen.getByRole("textbox", { name: "Display name" }), "My Proxy");
+    await user.type(
+      screen.getByRole("textbox", { name: "Base URL" }),
+      "https://api.example.com/v1",
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Models" }),
+      "gpt-4o | GPT-4o | 128000",
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Fetch models" }),
+    );
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("fetch_custom_provider_models", {
+        input: {
+          baseUrl: "https://api.example.com/v1",
+          apiFormat: "openai-completions",
+          apiKey: "",
+        },
+      });
+    });
+    const models = screen.getByRole("textbox", { name: "Models" });
+    expect(models).toHaveValue("gpt-4o | GPT-4o | 128000\nm-two|Model Two");
+    expect(
+      await screen.findByText("Fetched 2 model(s), added 1."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the provider's error when the fetch fails", async () => {
+    invoke = vi.fn(async (command: string) => {
+      if (command === "list_custom_providers") return emptyReport;
+      if (command === "fetch_custom_provider_models") {
+        return { models: [], errors: ["GET https://api.example.com/v1/models responded 401."] };
+      }
+      throw new Error(`unexpected backend command ${command}`);
+    });
+    window.pace = { ...window.pace, invoke } as never;
+    const user = userEvent.setup();
+    renderSection();
+
+    await user.click(await screen.findByRole("button", { name: "Add provider" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Base URL" }),
+      "https://api.example.com/v1",
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Fetch models" }),
+    );
+
+    expect(
+      await screen.findByText(/responded 401/),
+    ).toBeInTheDocument();
   });
 });

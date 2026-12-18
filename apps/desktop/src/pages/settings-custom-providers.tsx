@@ -15,6 +15,7 @@ import { providerAuthStatusQueryKey } from "@/entities/session/use-provider-auth
 import {
   CUSTOM_PROVIDER_API_FORMATS,
   type CustomProviderApiFormat,
+  type CustomProviderFetchModelsResult,
   type CustomProviderListItem,
   type CustomProviderModel,
   type CustomProviderReport,
@@ -152,6 +153,63 @@ function ProviderForm({
 
   const update = (patch: Partial<FormState>) => setForm((current) => ({ ...current, ...patch }));
 
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [fetchNote, setFetchNote] = useState<string | null>(null);
+  const fetchMutation = useMutation({
+    mutationFn: () =>
+      invoke<CustomProviderFetchModelsResult>("fetch_custom_provider_models", {
+        input: {
+          baseUrl: form.baseUrl.trim(),
+          apiFormat: form.apiFormat,
+          apiKey: form.apiKey.trim(),
+          // The edit form never echoes the stored key back, so let the
+          // backend reuse the saved one for this request.
+          ...(isEdit ? { providerId: initial.id } : {}),
+        },
+      }),
+    onSuccess: (result) => {
+      const problem = result.errors.find((entry) => entry.length > 0);
+      if (problem) {
+        setFetchError(problem);
+        setFetchNote(null);
+        return;
+      }
+      const existingIds = new Set(parseModels(form.modelsText).map((model) => model.id));
+      const additions = result.models.filter((model) => !existingIds.has(model.id));
+      if (additions.length > 0) {
+        const lines = form.modelsText
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean);
+        update({
+          modelsText: [
+            ...lines,
+            ...additions.map((model) =>
+              model.name && model.name !== model.id ? `${model.id}|${model.name}` : model.id,
+            ),
+          ].join("\n"),
+        });
+        setFetchNote(
+          t("Fetched {fetched} model(s), added {added}.", {
+            fetched: result.models.length,
+            added: additions.length,
+          }),
+        );
+      } else {
+        setFetchNote(
+          result.models.length > 0
+            ? t("All fetched model(s) are already listed.")
+            : t("The provider returned no models."),
+        );
+      }
+      setFetchError(null);
+    },
+    onError: (err) => {
+      setFetchError(err instanceof Error ? err.message : String(err));
+      setFetchNote(null);
+    },
+  });
+
   return (
     <Card data-testid="custom-provider-form">
       <VStack gap={3} style={{ marginBlockStart: "var(--spacing-2)" }}>
@@ -198,9 +256,19 @@ function ProviderForm({
           onChange={(apiKey) => update({ apiKey })}
           width="100%"
         />
-        <Text as="p" type="supporting">
-          {t("One model per line:")} <code>id | display name | context window</code>.
-        </Text>
+        <HStack gap={2} vAlign="center">
+          <Text as="p" type="supporting">
+            {t("One model per line:")} <code>id | display name | context window</code>.
+          </Text>
+          <Button
+            variant="ghost"
+            size="sm"
+            label={fetchMutation.isPending ? t("Fetching…") : t("Fetch models")}
+            isDisabled={fetchMutation.isPending || !form.baseUrl.trim()}
+            onClick={() => fetchMutation.mutate()}
+            data-testid="custom-provider-fetch-models"
+          />
+        </HStack>
         <textarea
           aria-label={t("Models")}
           value={form.modelsText}
@@ -209,6 +277,16 @@ function ProviderForm({
           placeholder={"gpt-4o | GPT-4o | 128000\nclaude-sonnet-4 | Sonnet | 200000"}
           style={{ width: "100%", fontFamily: "monospace" }}
         />
+        {fetchNote ? (
+          <Text as="p" type="supporting">
+            {fetchNote}
+          </Text>
+        ) : null}
+        {fetchError ? (
+          <Text as="p" type="supporting" role="alert" style={{ color: "var(--danger)" }}>
+            {fetchError}
+          </Text>
+        ) : null}
         {modelIds.length > 0 ? (
           <CheckboxList
             label={t("Image input (input)")}

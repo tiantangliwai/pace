@@ -17,8 +17,17 @@ describe("platform window chrome", () => {
     expect(platformWindowChrome("linux")).toEqual({ frame: true });
   });
 
-  it("keeps the Windows caption buttons instead of a frameless window", () => {
-    expect(platformWindowChrome("win32")).toEqual({ frame: true });
+  it("draws the Windows caption buttons over the header band via the overlay", () => {
+    expect(platformWindowChrome("win32")).toEqual({
+      titleBarStyle: "hidden",
+      titleBarOverlay: {
+        // Neutral light body/foreground; the renderer re-syncs these with the
+        // active theme through `set_title_bar_overlay`.
+        color: "#f1f1f1",
+        symbolColor: "#171717",
+        height: 40,
+      },
+    });
   });
 
   it("falls back to a decorated frame on unknown platforms", () => {

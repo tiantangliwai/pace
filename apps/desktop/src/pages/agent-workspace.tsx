@@ -566,15 +566,25 @@ export function AgentWorkspaceSessionsPage() {
   // Cross-page opens (sidebar click from a non-Sessions page, a Session
   // Notification) carry the target in ?session=; consume it once, like
   // enterLiveSession strips view=draft.
+  //
+  // The target Project resolves from the requested Session's own projection,
+  // not the route param: TanStack commits the location before the route
+  // matches update, so the consume can run while `projectId` still names the
+  // page the navigation came FROM — trusting it would immediately yank a
+  // cross-group open (Project Session → Chats) back to the old Project and
+  // strip the ?session= it was meant to consume.
   useEffect(() => {
     if (!requestedSessionId) {
       return;
     }
 
+    const requestedProjection = sessionProjections.find(
+      (projection) => projection.id === requestedSessionId,
+    );
     setSelectedSessionId(requestedSessionId);
     void navigate({
       to: "/projects/$projectId/sessions",
-      params: { projectId },
+      params: { projectId: requestedProjection?.projectId ?? projectId },
       search: ((previous: Record<string, unknown>) => {
         const { session: _session, ...search } = previous;
         return search;
@@ -583,7 +593,7 @@ export function AgentWorkspaceSessionsPage() {
       replace: true,
       resetScroll: false,
     });
-  }, [navigate, projectId, requestedSessionId]);
+  }, [navigate, projectId, requestedSessionId, sessionProjections]);
 
   useEffect(() => {
     if (!selectedSessionProjection) {

@@ -56,6 +56,8 @@ export {
   isCustomProviderApiFormat,
   type CustomProviderApiFormat,
   type CustomProviderConfig,
+  type CustomProviderFetchModelsInput,
+  type CustomProviderFetchModelsResult,
   type CustomProviderListItem,
   type CustomProviderModel,
   type CustomProviderReport,

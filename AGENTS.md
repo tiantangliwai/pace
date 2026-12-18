@@ -19,6 +19,8 @@ Process conventions, each documented in its own file:
 
 Before opening a PR, `bun run typecheck`, `bun run lint`, `bun run test` and `bun run build` must be green (see `CONTRIBUTING.md` for the full command list, including E2E and packaging).
 
+**Run tests incrementally.** During day-to-day work, agents must run only the affected test files (`bunx vitest run <paths…>`) instead of `bun run test` — the full suite takes ~7 minutes and most of it is unrelated to a local change. The full suite is reserved for the pre-PR gate above, release prep, or when the user explicitly asks for it.
+
 ## Design system discipline
 
 The dev-only `/design` page (`apps/desktop/src/pages/design.tsx`) is the living registry of the design system.
