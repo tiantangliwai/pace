@@ -220,6 +220,45 @@ describe("liveMessagesFromRuntimeModel queued follow-up bridge", () => {
 });
 
 describe("liveMessagesFromProjection queued follow-up bridge", () => {
+  it("keeps the bridge when a real user turn repeats the follow-up body", () => {
+    // A consumed follow-up never emits a real user message. So a real user
+    // message with the same body belongs to a different turn and must not
+    // suppress this bridge — the old all-user-bodies dedupe dropped it.
+    const projection = projectionFixture(createSessionRuntimeModel(), [
+      processingFollowUp({
+        body: "先不要修改代码",
+        processingStartedAt: "2026-07-02T10:00:05.000Z",
+      }),
+    ]);
+    projection.runtimeEvents = [
+      {
+        id: "u-first",
+        piSessionId,
+        kind: "message",
+        role: "user",
+        body: "先不要修改代码",
+        timestamp: "2026-07-02T10:00:01.000Z",
+      },
+      {
+        id: "a-first",
+        piSessionId,
+        kind: "message",
+        role: "assistant",
+        body: "answer one",
+        timestamp: "2026-07-02T10:00:02.000Z",
+      },
+    ];
+
+    const messages = liveMessagesFromProjection(projection);
+
+    expect(messages.map((message) => message.id)).toEqual([
+      "session-1-initial-prompt",
+      "u-first",
+      "a-first",
+      "queued-processing-queued-1",
+    ]);
+  });
+
   it("inserts the bridge bubble between legacy events by consumption time", () => {
     const projection = projectionFixture(createSessionRuntimeModel(), [
       processingFollowUp({ processingStartedAt: "2026-07-02T10:00:03.000Z" }),

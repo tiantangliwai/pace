@@ -109,22 +109,38 @@ type AnchoredLiveMessage = {
  * (`processingStartedAt`), before the first message that starts after it:
  * exchanges that begin later must never push it to the bottom of the
  * conversation. Follow-ups without a recorded consumption time keep the
- * legacy end-append behavior.
+ * legacy end-append behavior. Only a synthetic initial-prompt bubble dedupes
+ * a follow-up; real user messages never do, since a consumed follow-up emits
+ * no user echo and an identical-body real message is a different turn.
  */
 function appendProcessingQueuedFollowUpsAsUserMessages(
   projection: SessionProjection,
   messages: readonly AnchoredLiveMessage[],
 ): LiveMessage[] {
-  const existingUserBodies = new Set(
+  // Only the synthetic initial-prompt bubble is a legitimate dedupe target.
+  // A consumed follow-up never produces a real user message (the adapter emits
+  // only a hidden `queued-message-consumed` event and the queue entry stays
+  // `processing`), so any *real* user message with the same body belongs to a
+  // different turn. Deduping against all user bodies would silently drop the
+  // bridge for a follow-up the user happened to phrase identically to an
+  // earlier turn. The initial-prompt bubble is different: it is synthesized
+  // from `projection.initialPrompt` and can collide with a defensive fixture
+  // or a stale queue entry that echoes that first prompt — that is the one
+  // duplicate worth suppressing.
+  const syntheticPromptBodies = new Set(
     messages
-      .filter((anchored) => anchored.message.role === "user")
+      .filter(
+        (anchored) =>
+          anchored.message.role === "user" &&
+          anchored.message.id === `${projection.id}-initial-prompt`,
+      )
       .map((anchored) => anchored.message.body),
   );
 
   const bridgingFollowUps = projection.queuedMessages.filter(
     (queuedMessage) =>
       queuedMessage.status === "processing" &&
-      !existingUserBodies.has(queuedMessage.body),
+      !syntheticPromptBodies.has(queuedMessage.body),
   );
 
   if (!bridgingFollowUps.length) {
