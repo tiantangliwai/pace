@@ -1428,6 +1428,139 @@ describe("AgentWorkspaceSessionsPage", () => {
     expect(invoke).not.toHaveBeenCalledWith("resume_session", expect.anything());
   });
 
+  it("switching between persisted Sessions across the Chats and Project groups loads each history", async () => {
+    const user = userEvent.setup();
+    const persistedA = {
+      sessionId: "persisted-session-1",
+      runtimeId: "pi-sdk:persisted-session-1",
+      piSessionId: "pi-session-persisted-1",
+      projectId: pigProjectPath,
+      initialPrompt: "Cold session A",
+      cwd: pigProjectPath,
+      status: "idle",
+      sessionFile: "/Users/void/.pi/agent/sessions/pig/pi-session-persisted-1.jsonl",
+      checkout: {
+        mode: "foreground-local",
+        root: pigProjectPath,
+        runtimeCwd: pigProjectPath,
+      },
+      updatedAt: "2026-07-03T10:00:00.000Z",
+    };
+    const persistedB = {
+      ...persistedA,
+      sessionId: "persisted-session-2",
+      runtimeId: "pi-sdk:persisted-session-2",
+      piSessionId: "pi-session-persisted-2",
+      initialPrompt: "Cold session B",
+      sessionFile: "/Users/void/.pi/agent/sessions/pig/pi-session-persisted-2.jsonl",
+      updatedAt: "2026-07-04T10:00:00.000Z",
+    };
+    const persistedChat = {
+      ...persistedA,
+      sessionId: "persisted-session-chat",
+      runtimeId: "pi-sdk:persisted-session-chat",
+      piSessionId: "pi-session-persisted-chat",
+      projectId: "chat",
+      initialPrompt: "Cold chat session",
+      sessionFile: "/Users/void/.pi/agent/sessions/chat/pi-session-persisted-chat.jsonl",
+      updatedAt: "2026-07-05T10:00:00.000Z",
+    };
+    const invoke = vi.fn(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "list_session_projections") {
+        return [persistedA, persistedB, persistedChat];
+      }
+
+      if (command === "get_runtime_snapshot") {
+        const base = args?.piSessionId === "pi-session-persisted-2"
+          ? persistedB
+          : args?.piSessionId === "pi-session-persisted-chat"
+            ? persistedChat
+            : persistedA;
+        const isB = args?.piSessionId === "pi-session-persisted-2";
+        const isChat = args?.piSessionId === "pi-session-persisted-chat";
+
+        return {
+          ...base,
+          events: [
+            {
+              id: isChat ? "evt-chat-user" : isB ? "evt-b-user" : "evt-a-user",
+              seq: 1,
+              sessionId: base.sessionId,
+              piSessionId: base.piSessionId,
+              type: "message_update",
+              ts: base.updatedAt,
+              payload: {
+                kind: "message",
+                role: "user",
+                body: isChat ? "History for chat" : isB ? "History for B" : "History for A",
+              },
+            },
+          ],
+        };
+      }
+
+      throw new Error(`unexpected backend command ${command}`);
+    });
+    window.pace = {
+      invoke: invoke as unknown as NonNullable<typeof window.pace>["invoke"],
+      onBackendEvent: vi.fn(() => vi.fn()),
+      onBrowserEvent: vi.fn(() => vi.fn()),
+      onUpdateEvent: vi.fn(() => vi.fn()),
+      onWindowFocusChanged: vi.fn(() => vi.fn()),
+      onNavigateRequest: vi.fn(() => vi.fn()),
+    };
+
+    const { router } = renderProjectSessions();
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("get_runtime_snapshot", {
+        sessionId: "persisted-session-2",
+        piSessionId: "pi-session-persisted-2",
+      });
+    });
+    expect(await screen.findByText("History for B")).toBeInTheDocument();
+
+    await user.click(await findSidebarSessionRow("Cold session A"));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("get_runtime_snapshot", {
+        sessionId: "persisted-session-1",
+        piSessionId: "pi-session-persisted-1",
+      });
+    });
+    expect(await screen.findByText("History for A")).toBeInTheDocument();
+
+    // The regression: a sidebar click on a Chats-group Session right after a
+    // Project-Group Session. The consume effect used to trust the route's
+    // (still stale) projectId and yank the navigation back, so the Chats
+    // Session never opened and its history never loaded.
+    const chatsGroup = await screen.findByTestId("sidebar-chats");
+    const chatRow = within(chatsGroup)
+      .queryAllByRole("button")
+      .find((candidate) => (candidate.textContent ?? "").includes("Cold chat session"));
+    expect(chatRow).toBeTruthy();
+    await user.click(chatRow as HTMLElement);
+
+    expect(router.state.location.pathname).toBe("/projects/chat/sessions");
+    expect(router.state.location.search).toEqual({});
+    expect(await screen.findByText("History for chat")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("session-history-status"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(chatsGroup)
+        .queryAllByRole("button")
+        .find((candidate) => (candidate.textContent ?? "").includes("Cold chat session")),
+    ).toHaveAttribute("aria-current", "page");
+
+    // And back: a Project-Group Session opens from the Chats page.
+    await user.click(await findSidebarSessionRow("Cold session A"));
+    expect(await screen.findByText("History for A")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(
+      `/projects/${encodeURIComponent(pigProjectPath)}/sessions`,
+    );
+  });
+
   it("loads journal history even when the Pi context file is missing", async () => {
     const user = userEvent.setup();
     const invoke = vi.fn(async (command: string) => {
