@@ -289,6 +289,38 @@ describe("Settings — visible models", () => {
     }
   });
 
+  it("lifts configured providers to the top of the model groups", async () => {
+    // The catalog order is anthropic → xai → moonshot; a saved credential on
+    // moonshot must move its models ahead of the unconfigured providers.
+    renderSettings("/usage?settings=models", disabledUpdateStatus, {
+      authStatus: {
+        ...providerAuthStatus,
+        configuredCount: 1,
+        providers: [
+          {
+            id: "moonshot",
+            label: "Moonshot",
+            supportsApiKey: true,
+            supportsOAuth: false,
+            mode: "api_key",
+            configured: true,
+            keyHint: "…moon",
+          },
+          ...providerAuthStatus.providers,
+        ],
+      },
+    });
+
+    const section = await findModelsSection();
+
+    // moonshot carries Kimi K3; once the auth status resolves it must lead,
+    // despite being last in the catalog order.
+    await waitFor(() => {
+      const groups = within(section).getAllByRole("group");
+      expect(within(groups[0]).getByRole("checkbox", { name: "Kimi K3" })).toBeInTheDocument();
+    });
+  });
+
   it("persists the models left visible after unchecking one", async () => {
     const user = userEvent.setup();
 
