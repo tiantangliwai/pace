@@ -3129,6 +3129,118 @@ describe("AgentWorkspaceSessionsPage", () => {
     expect(await screen.findByText("follow-up failed")).toBeInTheDocument();
   });
 
+  it("DIAG queued follow-up lifecycle display", async () => {
+    const user = userEvent.setup();
+    const inner = createInMemoryPiRuntimeBridge({
+      now: () => "2026-06-26T08:10:00.000Z",
+    });
+    let agentListener:
+      | ((entry: { seq: number; timestamp: string; event: Record<string, unknown> }) => void)
+      | undefined;
+    let agentSeq = 0;
+    const bridge = {
+      ...inner,
+      subscribeToAgentEvents: (
+        piSessionId: string,
+        listener: (entry: { seq: number; timestamp: string; event: Record<string, unknown> }) => void,
+      ) => {
+        agentListener = listener;
+        return inner.subscribeToAgentEvents(piSessionId, listener as Parameters<typeof inner.subscribeToAgentEvents>[1]);
+      },
+    };
+    const agent = (event: Record<string, unknown>, timestamp: string) => {
+      act(() => {
+        agentListener?.({ seq: (agentSeq += 1), timestamp, event: event as never });
+      });
+    };
+    await renderRunningQueue(bridge);
+
+    const dump = (label: string) => {
+      const strip = document.querySelector('[data-testid="queued-message-list"]');
+      const bubbles = [
+        ...document.querySelectorAll(
+          '[data-slot="chat-message-user"], [data-slot="chat-message-assistant"]',
+        ),
+      ];
+      console.log(
+        `=== ${label} ===\nstrip: ${strip ? strip.textContent : "(none)"}\nstripCards: ${[
+          ...document.querySelectorAll('[data-testid="chat-queued-message"]'),
+        ]
+          .map(
+            (card) =>
+              `${card.getAttribute("data-queued-message-id")}(presence=${card.getAttribute("data-presence") ?? "none"},hidden=${card.getAttribute("aria-hidden") ?? "no"})`,
+          )
+          .join(", ")}\nconv: ${bubbles
+          .map((bubble) => `${bubble.getAttribute("data-slot")}:${bubble.textContent?.slice(0, 60)}`)
+          .join(" | ")}`,
+      );
+    };
+
+    // Run 1: streaming answer, then completes.
+    agent(
+      { type: "run", runId: "pi-session-active:run-1", phase: "start", trigger: "prompt", surface: "hidden", origin: "sdk" },
+      "2026-06-26T08:05:00.000Z",
+    );
+    agent(
+      { type: "message", runId: "pi-session-active:run-1", turnId: "t1", messageId: "m1", role: "assistant", phase: "start", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:01.000Z",
+    );
+    agent(
+      { type: "message_part", runId: "pi-session-active:run-1", turnId: "t1", messageId: "m1", partId: "m1:p0", partType: "text", phase: "update", bodyMode: "delta", body: "First answer", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:02.000Z",
+    );
+    dump("RUN1 STREAMING");
+
+    typeIntoPrompt(getPromptInput(undefined, { placeholder: "Queue the next task…" }), "Second task");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    typeIntoPrompt(getPromptInput(undefined, { placeholder: "Queue the next task…" }), "Third task");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    dump("AFTER QUEUE (run1 still streaming)");
+
+    agent(
+      { type: "message", runId: "pi-session-active:run-1", turnId: "t1", messageId: "m1", role: "assistant", phase: "end", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:03.000Z",
+    );
+    agent(
+      { type: "run", runId: "pi-session-active:run-1", phase: "end", trigger: "prompt", outcome: "completed", surface: "hidden", origin: "sdk" },
+      "2026-06-26T08:05:04.000Z",
+    );
+    dump("RUN1 ENDED (2 pending)");
+
+    const cards = () => [
+      ...document.querySelectorAll('[data-testid="chat-queued-message"]'),
+    ];
+    const firstId = cards()[0]?.getAttribute("data-queued-message-id") ?? "";
+    act(() => {
+      bridge.consumeQueuedMessage(firstId);
+    });
+    dump("FIRST CONSUMED (processing)");
+
+    agent(
+      { type: "run", runId: "pi-session-active:run-2", phase: "start", trigger: "follow_up", surface: "hidden", origin: "sdk" },
+      "2026-06-26T08:05:05.000Z",
+    );
+    agent(
+      { type: "message", runId: "pi-session-active:run-2", turnId: "t2", messageId: "u2", role: "user", phase: "start", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:05.100Z",
+    );
+    agent(
+      { type: "message", runId: "pi-session-active:run-2", turnId: "t2", messageId: "u2", role: "user", phase: "end", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:05.200Z",
+    );
+    agent(
+      { type: "message", runId: "pi-session-active:run-2", turnId: "t3", messageId: "m2", role: "assistant", phase: "start", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:05.300Z",
+    );
+    agent(
+      { type: "message_part", runId: "pi-session-active:run-2", turnId: "t3", messageId: "m2", partId: "m2:p0", partType: "text", phase: "update", bodyMode: "delta", body: "Second answer", surface: "chat", origin: "sdk" },
+      "2026-06-26T08:05:05.400Z",
+    );
+    dump("RUN2 STREAMING");
+
+    expect(true).toBe(true);
+  });
+
   it("syncs waiting-area order and statuses when reorder returns ok:false", async () => {
     const user = userEvent.setup();
     const inner = createInMemoryPiRuntimeBridge({
