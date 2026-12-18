@@ -1,6 +1,7 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useSettingsDialog } from "@/shared/settings-navigation";
 import { translate } from "@/shared/i18n";
+import { useTitleBarOverlaySync } from "@/shared/title-bar-overlay";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
@@ -1037,9 +1038,12 @@ function HeaderChrome({
   onToggleSidebar?: () => void;
 }) {
   const chrome = hostWindowChrome(readHostPlatform(), { showSidebarToggle });
+  // Windows draws its caption buttons over this band (Window Controls
+  // Overlay); keep the track and actions clear of them. "0px" everywhere else.
+  const overlaySafeRight = useTitleBarOverlaySync();
   const chromeStyle = {
     "--pigui-chrome-safe-left": chrome.safeLeft,
-    "--pigui-chrome-safe-right": chrome.safeRight,
+    "--pigui-chrome-safe-right": overlaySafeRight === "0px" ? chrome.safeRight : overlaySafeRight,
     "--pigui-header-height": titlebarHeight,
     "--pigui-main-left": mainLeft,
     "--pigui-traffic-width": chrome.trafficWidth,

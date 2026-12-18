@@ -38,8 +38,11 @@ describe("Electron shell", () => {
     expect(chrome).toContain('vibrancy: "under-window"');
     expect(chrome).toContain('backgroundColor: "#00000000"');
     expect(chrome).toContain('platform === "darwin"');
+    expect(chrome).toContain('platform === "win32"');
     expect(chrome).toContain("frame: true");
-    expect(chrome).not.toContain("titleBarOverlay");
+    // Windows recolors the caption-button strip with the app theme instead of
+    // keeping the always-light native title bar.
+    expect(chrome).toContain("titleBarOverlay");
   });
 
   it("marks the document for sidebar vibrancy only on macOS", () => {

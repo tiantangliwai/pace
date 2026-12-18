@@ -644,7 +644,9 @@ body {
 .pigui-header-chrome__title-track {
   position: absolute;
   top: 0;
-  right: 0;
+  /* Windows caption buttons (Window Controls Overlay) claim the right edge
+     of the band; macOS/Linux report a 0px inset. */
+  right: var(--pigui-chrome-safe-right, 0px);
   left: 0;
   z-index: 0;
   display: flex;
@@ -667,8 +669,9 @@ body {
 .pigui-header-chrome__pane-headers {
   position: absolute;
   top: 0;
-  /* Caption buttons live in the macOS traffic lights or the Linux window
-     frame, not in this row, so the inset stays 0. */
+  /* Caption buttons live in the macOS traffic lights, the Linux window
+     frame, or the Windows overlay strip — not in this row — so the inset
+     stays 0 there. */
   right: var(--pigui-chrome-safe-right, 0px);
   bottom: 0;
   left: var(--pigui-main-left);

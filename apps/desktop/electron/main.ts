@@ -714,6 +714,39 @@ function getBrowserHost() {
   return browserHost;
 }
 
+/**
+ * Repaint the Windows caption-button strip (Window Controls Overlay) so the
+ * strip that used to be the native title bar follows Pace's active theme.
+ * The window is created with `titleBarOverlay` (window-chrome.ts); this only
+ * re-colors it. Values are CSS colors — Chromium parses them, and an
+ * unparsable color throws, which is swallowed into a no-op.
+ */
+function setTitleBarOverlayColors(args?: Record<string, unknown>): boolean {
+  if (
+    process.platform !== "win32" ||
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    typeof mainWindow.setTitleBarOverlay !== "function"
+  ) {
+    return false;
+  }
+
+  const color = typeof args?.color === "string" ? args.color : null;
+  const symbolColor =
+    typeof args?.symbolColor === "string" ? args.symbolColor : null;
+
+  if (!color || !symbolColor) {
+    return false;
+  }
+
+  try {
+    mainWindow.setTitleBarOverlay({ color, symbolColor });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function killBackendForEndToEndTest() {
   if (process.env.PACE_E2E !== "1") {
     throw new Error("The Pace E2E backend control is disabled.");
@@ -779,6 +812,10 @@ ipcMain.handle(
 
     if (input.command === "update:install") {
       return appUpdater?.install();
+    }
+
+    if (input.command === "set_title_bar_overlay") {
+      return setTitleBarOverlayColors(input.args);
     }
 
     if (isBrowserCommand(input.command)) {
