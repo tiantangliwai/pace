@@ -445,16 +445,28 @@ export function CustomProvidersSection() {
         />
       ) : null}
 
-      {(query.data?.providers ?? []).map((provider) =>
-        editing === provider ? null : (
-          <CustomProviderCard
-            key={provider.id}
-            provider={provider}
-            onEdit={() => setEditing(provider)}
-            onSaved={refresh}
-          />
-        ),
-      )}
+      {[...(query.data?.providers ?? [])]
+        // Surface providers that already hold a saved credential first, so the
+        // connections the user actually uses are not buried under empty stubs.
+        // keyHint is the masked key the renderer receives; no key means unset.
+        .sort((left, right) => {
+          const leftConfigured = left.keyHint ? 1 : 0;
+          const rightConfigured = right.keyHint ? 1 : 0;
+          if (leftConfigured !== rightConfigured) {
+            return rightConfigured - leftConfigured;
+          }
+          return left.name.localeCompare(right.name);
+        })
+        .map((provider) =>
+          editing === provider ? null : (
+            <CustomProviderCard
+              key={provider.id}
+              provider={provider}
+              onEdit={() => setEditing(provider)}
+              onSaved={refresh}
+            />
+          ),
+        )}
 
       {query.data?.errors.map((message, index) => (
         <Text key={index} as="p" type="supporting" role="alert" style={{ color: "var(--danger)" }}>

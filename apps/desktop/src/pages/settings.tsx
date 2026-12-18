@@ -515,7 +515,10 @@ function ProviderSubscriptionCard({
   );
 }
 
-function groupModelsByProvider(models: RuntimeModelCapability[]) {
+function groupModelsByProvider(
+  models: RuntimeModelCapability[],
+  configuredProviderOrder: readonly string[],
+) {
   const groups = new Map<string, RuntimeModelCapability[]>();
 
   for (const model of models) {
@@ -528,10 +531,30 @@ function groupModelsByProvider(models: RuntimeModelCapability[]) {
     }
   }
 
-  return Array.from(groups, ([provider, providerModels]) => ({
+  const entries = Array.from(groups, ([provider, providerModels]) => ({
     provider,
     models: providerModels,
   }));
+  // With nothing configured (fresh install / tests) keep the catalog order
+  // untouched. Only lift saved-credential providers to the top, in the same
+  // order the Providers page uses; everyone else keeps its relative order.
+  if (configuredProviderOrder.length === 0) {
+    return entries;
+  }
+  const rank = new Map(configuredProviderOrder.map((id, index) => [id, index]));
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .sort((left, right) => {
+      const leftRank = rank.get(left.entry.provider);
+      const rightRank = rank.get(right.entry.provider);
+      if (leftRank !== undefined && rightRank !== undefined) {
+        return leftRank - rightRank;
+      }
+      if (leftRank !== undefined) return -1;
+      if (rightRank !== undefined) return 1;
+      return left.index - right.index;
+    })
+    .map(({ entry }) => entry);
 }
 
 /**
@@ -542,10 +565,13 @@ function groupModelsByProvider(models: RuntimeModelCapability[]) {
 function ModelVisibilitySection({
   active,
   providerLabels,
+  configuredProviderOrder,
 }: {
   /** Entering the Models page asks for a network refresh. */
   active: boolean;
   providerLabels: Record<string, string>;
+  /** Provider ids with a saved credential, in the Providers page's order. */
+  configuredProviderOrder: readonly string[];
 }) {
   const { t } = useTranslation();
   const modelCatalog = useModelCatalog();
@@ -680,7 +706,7 @@ function ModelVisibilitySection({
         </Text>
       ) : null}
 
-      {groupModelsByProvider(models).map((group) => {
+      {groupModelsByProvider(models, configuredProviderOrder).map((group) => {
         const label = providerLabels[group.provider] ?? group.provider;
         const checkedIds = group.models
           .filter((model) => isModelVisible(model, visibleModels))
@@ -1172,6 +1198,12 @@ function SettingsContent({
       ),
     [providers],
   );
+  // `providers` arrives already sorted configured-first by the backend. Keep
+  // that order so the Models page can lift configured providers to the top.
+  const configuredProviderOrder = useMemo(
+    () => providers.filter((provider) => provider.configured).map((provider) => provider.id),
+    [providers],
+  );
   const refresh = () => {
     void queryClient.invalidateQueries({
       queryKey: providerAuthStatusQueryKey,
@@ -1374,6 +1406,7 @@ function SettingsContent({
             <ModelVisibilitySection
               active={section === "models"}
               providerLabels={providerLabels}
+              configuredProviderOrder={configuredProviderOrder}
             />
           </VStack>
           <VStack
