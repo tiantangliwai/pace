@@ -110,6 +110,11 @@ export const settingsZhCN: Record<string, string> = {
   "API key (leave blank to keep current)": "API 密钥（留空则保持当前密钥）",
   "API key": "API 密钥",
   "One model per line:": "每行一个模型：",
+  "Fetch models": "拉取模型",
+  "Fetching…": "拉取中…",
+  "Fetched {fetched} model(s), added {added}.": "拉取到 {fetched} 个模型，新增 {added} 个。",
+  "All fetched model(s) are already listed.": "拉取到的模型都已在列表中。",
+  "The provider returned no models.": "服务商未返回任何模型。",
   "Image input (input)": "图片输入（input）",
   "Select every model that can read attached images. Selected models get input: [text, image] in models.json.":
     "勾选所有支持读取图片的模型，勾选后会在 models.json 中写入 input: [text, image]。",

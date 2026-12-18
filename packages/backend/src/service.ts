@@ -5,6 +5,7 @@ import { addResourceDiagnostics } from "./workspace/resource-diagnostics";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import type {
+  CustomProviderFetchModelsInput,
   CustomProviderUpsertInput,
   ExecutionCheckoutGitClient,
   McpAddServerInput,
@@ -653,6 +654,10 @@ async function dispatchRequest(input: {
       );
     case "list_custom_providers":
       return input.customProviders.list();
+    case "fetch_custom_provider_models":
+      return input.customProviders.fetchModels(
+        parseCustomProviderFetchModelsInput(params.input),
+      );
     case "upsert_custom_provider": {
       const report = await input.customProviders.upsert(
         parseCustomProviderInput(params.input),
@@ -1200,6 +1205,22 @@ function mcpAddServerInput(value: unknown): McpAddServerInput {
   }
 
   throw new Error('input.kind must be "stdio" or "http"');
+}
+
+function parseCustomProviderFetchModelsInput(
+  value: unknown,
+): CustomProviderFetchModelsInput {
+  const input = requiredRecord(value, "input");
+  const apiFormat = input.apiFormat;
+  if (!isCustomProviderApiFormat(apiFormat)) {
+    throw new Error("Unsupported API format.");
+  }
+  return {
+    baseUrl: requiredString(input.baseUrl, "baseUrl"),
+    apiFormat,
+    apiKey: optionalString(input.apiKey),
+    providerId: optionalString(input.providerId),
+  };
 }
 
 function parseCustomProviderInput(value: unknown): CustomProviderUpsertInput {

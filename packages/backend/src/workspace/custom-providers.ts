@@ -8,6 +8,8 @@ import { dirname, join } from "node:path";
 import {
   customProviderKeyHint,
   isCustomProviderApiFormat,
+  type CustomProviderFetchModelsInput,
+  type CustomProviderFetchModelsResult,
   type CustomProviderListItem,
   type CustomProviderModel,
   type CustomProviderReport,
@@ -39,6 +41,9 @@ export type CustomProvidersService = {
   list(): Promise<CustomProviderReport>;
   upsert(input: CustomProviderUpsertInput): Promise<CustomProviderReport>;
   remove(id: string): Promise<CustomProviderReport>;
+  fetchModels(
+    input: CustomProviderFetchModelsInput,
+  ): Promise<CustomProviderFetchModelsResult>;
 };
 
 export type CustomProvidersServiceOptions = {
@@ -210,13 +215,18 @@ export function createCustomProvidersService(
 
       const current = next[input.id];
       const existing: AnyRecord = isRecord(current) ? current : {};
+      // The edit form never echoes the stored key back into the field, so a
+      // blank apiKey on save means "keep the current key" — only a non-empty
+      // value replaces it. (Previously a blank value wiped the stored key.)
+      const storedApiKey = typeof existing.apiKey === "string" ? existing.apiKey : "";
+      const apiKey = input.apiKey.trim() ? input.apiKey : storedApiKey;
       const entry: AnyRecord = {
         ...existing,
         [MANAGED_FLAG]: true,
         name: input.name.trim(),
         baseUrl: input.baseUrl.trim(),
         api: input.apiFormat,
-        apiKey: input.apiKey,
+        apiKey,
         authHeader: true,
         models: input.models.map((model) => {
           const modelEntry: AnyRecord = { id: model.id.trim() };
@@ -257,6 +267,84 @@ export function createCustomProvidersService(
       const writeError = await write(next, parsed);
       if (writeError) return reportFrom(providers, [...errors, writeError]);
       return reportFrom(next, errors);
+    },
+
+    async fetchModels(input) {
+      const baseUrl = input.baseUrl.trim().replace(/\/+$/, "");
+      if (!baseUrl) return { models: [], errors: ["Base URL is required."] };
+      try {
+        const url = new URL(baseUrl);
+        if (url.protocol !== "http:" && url.protocol !== "https:") {
+          return { models: [], errors: ["Base URL must use http or https."] };
+        }
+      } catch {
+        return { models: [], errors: ["Base URL is not a valid URL."] };
+      }
+      if (!isCustomProviderApiFormat(input.apiFormat)) {
+        return { models: [], errors: ["Unsupported API format."] };
+      }
+
+      // Blank key + a known provider id = reuse the key already stored in
+      // models.json (the edit form never echoes secrets back).
+      let apiKey = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
+      if (!apiKey && input.providerId) {
+        const { providers } = await load();
+        const entry = providers[input.providerId];
+        if (isRecord(entry) && typeof entry.apiKey === "string") {
+          apiKey = entry.apiKey.trim();
+        }
+      }
+
+      const headers: Record<string, string> = { Accept: "application/json" };
+      if (apiKey) {
+        if (input.apiFormat === "anthropic-messages") {
+          headers["x-api-key"] = apiKey;
+          headers["anthropic-version"] = "2023-06-01";
+        } else {
+          headers.Authorization = `Bearer ${apiKey}`;
+        }
+      }
+
+      const url = `${baseUrl}/models`;
+      try {
+        const response = await fetch(url, {
+          headers,
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!response.ok) {
+          return {
+            models: [],
+            errors: [`GET ${url} responded ${response.status}.`],
+          };
+        }
+        const payload: unknown = await response.json();
+        const items = Array.isArray(payload)
+          ? payload
+          : isRecord(payload) && Array.isArray(payload.data)
+            ? payload.data
+            : [];
+        const models: CustomProviderModel[] = [];
+        for (const item of items) {
+          if (!isRecord(item)) continue;
+          const id = nonEmptyString(item.id);
+          if (!id) continue;
+          const model: CustomProviderModel = { id };
+          const name =
+            nonEmptyString(item.display_name) ?? nonEmptyString(item.name);
+          if (name && name !== id) model.name = name;
+          const contextWindow =
+            typeof item.context_window === "number" && item.context_window > 0
+              ? item.context_window
+              : typeof item.contextWindow === "number" && item.contextWindow > 0
+                ? item.contextWindow
+                : undefined;
+          if (contextWindow) model.contextWindow = contextWindow;
+          models.push(model);
+        }
+        return { models, errors: [] };
+      } catch (error) {
+        return { models: [], errors: [`Failed to fetch models from ${url}: ${String(error)}`] };
+      }
     },
   };
 }
