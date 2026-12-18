@@ -573,6 +573,16 @@ export function AgentWorkspaceSessionsPage() {
   // page the navigation came FROM — trusting it would immediately yank a
   // cross-group open (Project Session → Chats) back to the old Project and
   // strip the ?session= it was meant to consume.
+  //
+  // Defer consumption until the target's projection exists. On a cold start
+  // the store can hydrate after this effect first runs; falling back to the
+  // route param then (and stripping ?session=) leaves a cross-group open
+  // stranded on the source Project with no way to recover — `requestedSessionId`
+  // is gone once the param is stripped. Waiting keeps the request alive until
+  // the projection lands, at which point this effect re-runs with the correct
+  // projectId. `sessionsHydrated` is the ceiling: if the Session is genuinely
+  // unknown after hydrate, consume anyway with the route param so a stale or
+  // deleted ?session= cannot wedge the page forever.
   useEffect(() => {
     if (!requestedSessionId) {
       return;
@@ -581,6 +591,10 @@ export function AgentWorkspaceSessionsPage() {
     const requestedProjection = sessionProjections.find(
       (projection) => projection.id === requestedSessionId,
     );
+    if (!requestedProjection && !sessionsHydrated) {
+      return;
+    }
+
     setSelectedSessionId(requestedSessionId);
     void navigate({
       to: "/projects/$projectId/sessions",
@@ -593,7 +607,7 @@ export function AgentWorkspaceSessionsPage() {
       replace: true,
       resetScroll: false,
     });
-  }, [navigate, projectId, requestedSessionId, sessionProjections]);
+  }, [navigate, projectId, requestedSessionId, sessionProjections, sessionsHydrated]);
 
   useEffect(() => {
     if (!selectedSessionProjection) {
