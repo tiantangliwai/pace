@@ -302,6 +302,61 @@ describe("Pi SDK driver", () => {
     }
   });
 
+  it("releases send_prompt on a deadline when Pi holds back the user boundary", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolvePrompt: (() => void) | undefined;
+      const sendPrompt = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolvePrompt = resolve;
+          }),
+      );
+      const waitForNextUserMessageBoundary = vi.fn(
+        () => new Promise<{ piEntryId?: string }>(() => {}),
+      );
+      const driver = createPiSdkDriver({
+        runtimeFactory: async () => ({
+          piSessionId: "pi-sdk-session-1",
+          sendPrompt,
+          waitForNextUserMessageBoundary,
+        }),
+      });
+      await driver.createSession({
+        sessionId: "session-1",
+        projectId: "pig",
+        cwd: "/Users/void/code/opensource/Pig",
+      });
+
+      let settled = false;
+      const response = driver.sendPrompt({
+        piSessionId: "pi-sdk-session-1",
+        prompt: "Queued behind a slow boundary",
+      });
+      void response.then(() => {
+        settled = true;
+      });
+
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(response).resolves.toMatchObject({
+        payload: {
+          role: "user",
+          body: "Queued behind a slow boundary",
+          messageId: "pi-sdk:pi-sdk-session-1:user:0",
+        },
+      });
+      expect(response).not.toHaveProperty("payload.piEntryId");
+      expect(sendPrompt).toHaveBeenCalledOnce();
+
+      resolvePrompt?.();
+      await response.catch(() => undefined);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("continues synthetic user message ids from seedPromptCount after resume (DF-008)", async () => {
     const driver = createPiSdkDriver({
       runtimeResumer: async () => ({

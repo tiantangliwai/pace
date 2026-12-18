@@ -127,6 +127,33 @@ function unsupported(capability: string, detail: string): never {
   throw new PiSdkDriverUnsupportedError(capability, detail);
 }
 
+// Pi extensions can hold back the user-message boundary for seconds (see the
+// draft-handoff diagnostic in agent-workspace.test.tsx). Waiting on it must not
+// keep send_prompt pending for the whole run: that RPC holds the per-session
+// gateway serial lock, so every follow-up queued during the run would stall
+// behind it and the composer would sit on "Sending message…" until the run
+// ended. The boundary only stamps a piEntryId on the synthetic user message —
+// root sessions emit no second user message — so past this window we return
+// the synthetic message unstamped instead of blocking.
+const USER_BOUNDARY_WAIT_MS = 2_000;
+
+function withDeadline<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    timer.unref?.();
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      },
+    );
+  });
+}
+
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -406,10 +433,14 @@ export function createPiSdkDriver(options: PiSdkDriverOptions = {}): PiRuntimeDr
         return null;
       });
       const boundary = boundaryPromise
-        ? await Promise.race([
-            boundaryPromise,
-            promptTask.then(() => null),
-          ])
+        ? await withDeadline(
+            Promise.race([
+              boundaryPromise,
+              promptTask.then(() => null),
+            ]),
+            USER_BOUNDARY_WAIT_MS,
+            null,
+          )
         : null;
 
       return {
