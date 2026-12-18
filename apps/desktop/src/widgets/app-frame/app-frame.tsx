@@ -1,5 +1,6 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useSettingsDialog } from "@/shared/settings-navigation";
+import { translate } from "@/shared/i18n";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
@@ -1375,7 +1376,7 @@ export function AppFrame({
       return;
     }
 
-    const nextDisplayName = window.prompt("Rename Project", project.displayName);
+    const nextDisplayName = window.prompt(translate("Rename Project"), project.displayName);
 
     if (nextDisplayName === null) {
       return;
@@ -1401,10 +1402,12 @@ export function AppFrame({
 
     const confirmed = window.confirm(
       [
-        `Remove ${project.displayName} from Pace?`,
+        translate("Remove {label} from Pace?", { label: project.displayName }),
         "",
-        "Local files and historical Sessions will not be deleted.",
-        "If this Project is the current draft target, the draft text will be kept and the target cleared.",
+        translate("Local files and historical Sessions will not be deleted."),
+        translate(
+          "If this Project is the current draft target, the draft text will be kept and the target cleared.",
+        ),
       ].join("\n"),
     );
 
@@ -1415,7 +1418,11 @@ export function AppFrame({
     try {
       removeProjectFromRegistry(projectId);
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Pace could not remove the Project.");
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : translate("Pace could not remove the Project."),
+      );
       return;
     }
 
@@ -1468,7 +1475,7 @@ export function AppFrame({
       return;
     }
 
-    const nextTitle = window.prompt("Rename Session", session.title);
+    const nextTitle = window.prompt(translate("Rename Session"), session.title);
 
     if (nextTitle === null) {
       return;
@@ -1489,7 +1496,7 @@ export function AppFrame({
       window.alert(
         error instanceof Error
           ? error.message
-          : "Pace could not rename the Session.",
+          : translate("Pace could not rename the Session."),
       );
     }
   };
@@ -1516,7 +1523,7 @@ export function AppFrame({
       window.alert(
         error instanceof Error
           ? error.message
-          : "Pace could not archive the Session.",
+          : translate("Pace could not archive the Session."),
       );
     }
   };
@@ -1529,10 +1536,10 @@ export function AppFrame({
 
     const confirmed = window.confirm(
       [
-        `Delete ${session.title}?`,
+        translate("Delete {label}?", { label: session.title }),
         "",
-        "This removes the Session from Pace permanently.",
-        "Pi's own session files on disk are not deleted.",
+        translate("This removes the Session from Pace permanently."),
+        translate("Pi's own session files on disk are not deleted."),
       ].join("\n"),
     );
 
@@ -1548,7 +1555,7 @@ export function AppFrame({
       window.alert(
         error instanceof Error
           ? error.message
-          : "Pace could not delete the Session.",
+          : translate("Pace could not delete the Session."),
       );
     }
   };
