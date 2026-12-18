@@ -1519,6 +1519,30 @@ describe("Runtime Gateway service", () => {
     expect(await projections.get("app-session-1")).toBeNull();
   });
 
+  it("accepts a follow-up while the starting prompt is still waiting on Pi", async () => {
+    const enteredInput = deferred();
+    const finishInput = deferred();
+    const base = createFakeRuntimeDriver();
+    const driver = { ...base, async sendPrompt(input: Parameters<typeof base.sendPrompt>[0]) {
+      enteredInput.resolve();
+      await finishInput.promise;
+      return base.sendPrompt(input);
+    } };
+    const service = createRuntimeGatewayService({ driver, projections: createInMemorySessionProjectionStore() });
+    await service.handleRequest({ id: "create", method: "create_session", params: { sessionId: "app", projectId: "p", cwd: "/repo" } });
+
+    const prompting = service.handleRequest({ id: "prompt", method: "send_prompt", params: { piSessionId: "pi-session-1", prompt: "@planner inspect this task" } });
+    await enteredInput.promise;
+    // The starting prompt is blocked on Pi's user boundary. Enqueueing must not
+    // wait behind it — that was the "Sending message…" stall.
+    const queued = await service.handleRequest({ id: "follow-up", method: "queue_follow_up", params: { piSessionId: "pi-session-1", message: "and add tests" } });
+    expect(queued.error).toBeUndefined();
+    expect(queued.result).toMatchObject({ body: "and add tests", status: "pending" });
+
+    finishInput.resolve();
+    await prompting;
+  });
+
   it("stops a root while its prompt is waiting for an asynchronous input hook", async () => {
     const enteredInput = deferred();
     const finishInput = deferred();

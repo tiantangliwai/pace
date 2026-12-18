@@ -360,7 +360,15 @@ export function createRuntimeGatewayService(
           if (projection?.piSessionId === piSessionId) sessionIdsByPiSessionId.set(piSessionId, projection.sessionId);
         }
         const bypassQueue = ["stop_run", "send_subagent", "stop_subagent", "get_runtime_snapshot", "resolve_tool_schemas"].includes(request.method);
-        key = bypassQueue ? undefined : piSessionId ? sessionIdsByPiSessionId.get(piSessionId) ?? piSessionId
+        // Enqueueing a follow-up is an in-memory operation ordered by the
+        // adapter's own withQueueWrite lock. It must not wait behind the
+        // send_prompt that started the current run: that RPC legitimately waits
+        // on Pi's user boundary, so a slow boundary would stall every message
+        // queued during the run and leave the composer on "Sending message…".
+        // Unlike bypassQueue, still flush projection writes below so the
+        // submission time is recorded (ADR-0039 ordering).
+        const skipSerial = request.method === "queue_follow_up";
+        key = bypassQueue || skipSerial ? undefined : piSessionId ? sessionIdsByPiSessionId.get(piSessionId) ?? piSessionId
           : typeof params.sessionId === "string" ? params.sessionId : undefined;
         const previous = key ? requests.get(key) : undefined;
         if (key) {
