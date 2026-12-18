@@ -2752,4 +2752,108 @@ describe("send_subagent / stop_subagent", () => {
     expect(stopRun).toHaveBeenCalledWith({ piSessionId: "pi-session-1" });
     expect(stopSubagent).not.toHaveBeenCalled();
   });
+
+  it("returns a follow-up while another Session's projection write is gated", async () => {
+    // A streaming Session A keeps producing projection writes. A follow-up on
+    // Session B must not wait for A's write chain to drain — that global flush
+    // was the residual "Sending message…" stall across parallel sessions.
+    const persisted = createInMemorySessionProjectionStore();
+    const enteredSave = deferred();
+    const finishSave = deferred();
+    let gateNext = false;
+    let gatedOnce = false;
+    const projections = {
+      ...persisted,
+      async save(projection: Parameters<typeof persisted.save>[0]) {
+        if (gateNext && !gatedOnce) {
+          gatedOnce = true;
+          enteredSave.resolve();
+          await finishSave.promise;
+        }
+        await persisted.save(projection);
+      },
+    };
+    const base = createFakeRuntimeDriver();
+    const driver = {
+      ...base,
+      async createSession(input: Parameters<typeof base.createSession>[0]) {
+        const snapshot = await base.createSession(input);
+        return { ...snapshot, piSessionId: `pi-${input.sessionId}` };
+      },
+    };
+    const service = createRuntimeGatewayService({ driver, projections });
+    await service.handleRequest({ id: "create-a", method: "create_session", params: { sessionId: "app-a", projectId: "p", cwd: "/repo" } });
+    await service.handleRequest({ id: "create-b", method: "create_session", params: { sessionId: "app-b", projectId: "p", cwd: "/repo" } });
+
+    gateNext = true;
+    base.emitDriverEvent({
+      piSessionId: "pi-app-a",
+      type: "message",
+      payload: { type: "message", kind: "message", role: "assistant", phase: "start" },
+    });
+    await enteredSave.promise;
+
+    const queued = service.handleRequest({
+      id: "follow-up-b",
+      method: "queue_follow_up",
+      params: { piSessionId: "pi-app-b", message: "hello" },
+    });
+    const responded = deferred();
+    void queued.then(() => responded.resolve());
+    const blocked = await Promise.race([
+      responded.promise.then(() => false),
+      new Promise<boolean>(resolve => setTimeout(() => resolve(true), 200)),
+    ]);
+    finishSave.resolve();
+    expect(blocked).toBe(false);
+    expect((await queued).error).toBeUndefined();
+  });
+
+  it("creates a parallel Session while another Session's projection write is gated", async () => {
+    const persisted = createInMemorySessionProjectionStore();
+    const enteredSave = deferred();
+    const finishSave = deferred();
+    let gateNext = false;
+    let gatedOnce = false;
+    const projections = {
+      ...persisted,
+      async save(projection: Parameters<typeof persisted.save>[0]) {
+        if (gateNext && !gatedOnce) {
+          gatedOnce = true;
+          enteredSave.resolve();
+          await finishSave.promise;
+        }
+        await persisted.save(projection);
+      },
+    };
+    const base = createFakeRuntimeDriver();
+    const driver = {
+      ...base,
+      async createSession(input: Parameters<typeof base.createSession>[0]) {
+        const snapshot = await base.createSession(input);
+        return { ...snapshot, piSessionId: `pi-${input.sessionId}` };
+      },
+    };
+    const service = createRuntimeGatewayService({ driver, projections });
+    await service.handleRequest({ id: "create-a", method: "create_session", params: { sessionId: "app-a", projectId: "p", cwd: "/repo" } });
+
+    gateNext = true;
+    base.emitDriverEvent({
+      piSessionId: "pi-app-a",
+      type: "message",
+      payload: { type: "message", kind: "message", role: "assistant", phase: "start" },
+    });
+    await enteredSave.promise;
+
+    const creating = service.handleRequest({ id: "create-b", method: "create_session", params: { sessionId: "app-b", projectId: "p", cwd: "/repo" } });
+    const responded = deferred();
+    void creating.then(() => responded.resolve());
+    const blocked = await Promise.race([
+      responded.promise.then(() => false),
+      new Promise<boolean>(resolve => setTimeout(() => resolve(true), 200)),
+    ]);
+    finishSave.resolve();
+    expect(blocked).toBe(false);
+    expect((await creating).error).toBeUndefined();
+  });
 });

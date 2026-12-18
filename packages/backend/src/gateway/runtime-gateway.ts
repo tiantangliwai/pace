@@ -400,7 +400,15 @@ export function createRuntimeGatewayService(
         }
         await Promise.all([previous, pendingClose, preparation]);
         const result = await dispatch(request);
-        if (!bypassQueue) await projectionWrites.flush();
+        if (!bypassQueue) {
+          // Acknowledge once this request's own Session writes are durable.
+          // Do not wait on other roots' chains — they are independent sessions
+          // that must be able to run and ack in parallel.
+          const flushedSessionId = typeof params.sessionId === "string"
+            ? params.sessionId
+            : piSessionId ? sessionIdsByPiSessionId.get(piSessionId) ?? piSessionId : undefined;
+          if (flushedSessionId) await projectionWrites.flushSession(flushedSessionId);
+        }
         return { id: request.id, result };
       } catch (error) {
         return { id: request.id, error: error instanceof Error ? error.message : String(error) };
@@ -882,6 +890,16 @@ function createRuntimeEventProjectionWriter(store?: SessionProjectionStore) {
     },
     async flush() {
       await Promise.all([...pendingWrites.values()]);
+    },
+    // A request only needs its own Session's projection writes persisted
+    // before it acknowledges (ADR-0039 submission ordering). Waiting on every
+    // Session's chain couples independent roots: a streaming Session A keeps
+    // enqueuing writes, so B's follow-up / send_prompt RPCs stall on A's disk
+    // writes and the composer sits on "Sending message…". Flush one root
+    // instead; the global flush remains for shutdown and maintenance RPCs.
+    async flushSession(sessionId: string) {
+      const write = pendingWrites.get(sessionId);
+      if (write) await write;
     },
   };
 }
