@@ -1,4 +1,3 @@
-import { diag } from "../dev-parallel-diag";
 import type {
   PromptCommand,
   RuntimeContextUsage,
@@ -375,9 +374,7 @@ export function createPiSdkDriver(options: PiSdkDriverOptions = {}): PiRuntimeDr
           unsupported("create_session", "no SDK runtime factory is configured");
         }
 
-        diag("sdk.factory.start", { sessionId: input.sessionId, pid: process.pid });
         const runtime = await options.runtimeFactory(input);
-        diag("sdk.factory.done", { sessionId: input.sessionId, piSessionId: runtime.piSessionId, pid: process.pid });
         await acceptRuntime(runtime);
         const snapshot = rememberRuntime(input, runtime);
 

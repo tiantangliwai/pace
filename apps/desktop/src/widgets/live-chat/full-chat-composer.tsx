@@ -70,6 +70,11 @@ import { useModelCatalog } from "@/entities/model/use-model-catalog";
 import { useVisibleModels } from "@/entities/model/visible-models";
 import { QueuedMessageList } from "./queued-message-list";
 
+// Long enough that a slow but healthy backend (cold resume, big attachment)
+// is never cut off, short enough that a lost IPC response cannot trap the
+// composer in "Sending message…" for the rest of the Session.
+const SEND_TIMEOUT_MS = 15_000;
+
 export function FullChatComposer({
   queueMode = false,
   isCreating = false,
@@ -206,6 +211,30 @@ export function FullChatComposer({
         : "ready";
   const errorMessage = (error: unknown) =>
     error instanceof Error ? error.message : "Pi could not process this input.";
+  // A send rides an IPC round-trip whose response can be lost when the backend
+  // utility process restarts or an event/response pair is missed. Without a
+  // deadline the `await` below never settles: `isSubmitting` stays true, the
+  // composer shows "Sending message…" forever and its input stays locked, so
+  // the user cannot append to a running Session. Bound every send so the UI
+  // always returns to a usable state. The draft is kept on timeout so nothing
+  // the user typed is silently lost.
+  const sendSettled = (work: Promise<void> | void) =>
+    new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(
+        () => reject(new Error("Sending took too long. Please try again.")),
+        SEND_TIMEOUT_MS,
+      );
+      Promise.resolve(work).then(
+        () => {
+          window.clearTimeout(timer);
+          resolve();
+        },
+        (error: unknown) => {
+          window.clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
   const updateDraft = (message: string) => {
     setDraft(message);
 
@@ -371,7 +400,7 @@ export function FullChatComposer({
 
       if (queueMode) {
         try {
-          await onQueueSubmit?.(built.prompt, built.images);
+          await sendSettled(onQueueSubmit?.(built.prompt, built.images));
           sent();
         } catch (error) {
           setComposerError(errorMessage(error));
@@ -381,7 +410,7 @@ export function FullChatComposer({
       }
 
       try {
-        await onPromptSubmit?.(built.prompt, built.images);
+        await sendSettled(onPromptSubmit?.(built.prompt, built.images));
         sent();
       } catch (error) {
         setComposerError(errorMessage(error));

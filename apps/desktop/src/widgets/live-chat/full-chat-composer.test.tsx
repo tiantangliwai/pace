@@ -16,7 +16,11 @@ import {
   useSessionProjections,
 } from "@/entities/session/use-session-projections";
 import type { PiRuntimeBridge } from "@/entities/runtime/pi-runtime-bridge";
-import { saveFollowUpDraft, clearFollowUpDraft } from "@/entities/session/follow-up-drafts";
+import {
+  saveFollowUpDraft,
+  clearFollowUpDraft,
+  getFollowUpDraft,
+} from "@/entities/session/follow-up-drafts";
 import { findPromptInput, promptValue } from "@/test/prompt-input";
 import { render } from "@/test/render";
 import { FullChatComposer } from "./full-chat-composer";
@@ -1109,5 +1113,58 @@ describe("FullChatComposer browser comments", () => {
     // There was something to send, but the input is locked — a page request
     // meets the same gate a disabled Send button applies.
     expect(onPromptSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("FullChatComposer send timeout", () => {
+  const SESSION_ID = "session-send-timeout";
+
+  function projection() {
+    return {
+      ...createSessionProjection({
+        id: SESSION_ID,
+        projectId: "pig-docs",
+        initialPrompt: "start",
+        createdAt: "2026-08-20T08:00:00.000Z",
+      }),
+      status: "running" as const,
+      runtimeId: `pi-sdk:${SESSION_ID}`,
+      piSessionId: `pi-${SESSION_ID}`,
+    };
+  }
+
+  it("releases the composer and keeps the draft when a send never settles", async () => {
+    // A lost IPC response: the submit promise never resolves or rejects.
+    const onQueueSubmit = vi.fn(() => new Promise<void>(() => {}));
+    saveFollowUpDraft(SESSION_ID, "append while running");
+    render(
+      <FullChatComposer
+        projection={projection()}
+        queueMode
+        onQueueSubmit={onQueueSubmit}
+      />,
+    );
+    const input = await findPromptInput();
+    expect(promptValue(input)).toBe("append while running");
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(screen.getByText("Sending message…")).toBeTruthy();
+
+      // The deadline fires regardless of the stalled submit.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+
+      expect(screen.queryByText("Sending message…")).toBeNull();
+      // The draft is preserved so the user can retry rather than losing text.
+      expect(promptValue(input)).toBe("append while running");
+      expect(getFollowUpDraft(SESSION_ID)?.message).toBe("append while running");
+    } finally {
+      vi.useRealTimers();
+      clearFollowUpDraft(SESSION_ID);
+      delete window.pace;
+    }
   });
 });

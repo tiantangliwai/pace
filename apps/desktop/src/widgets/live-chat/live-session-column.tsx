@@ -479,12 +479,21 @@ export function LiveSessionColumn({
     message: string,
     images?: RuntimePromptImage[],
   ) => {
-    if (!liveProjection?.piSessionId || !queueMode) {
+    const piSessionId = liveProjection?.piSessionId;
+    if (!piSessionId) {
+      return;
+    }
+    // The run can end between the composer deciding to queue and this handler
+    // running. Pi consumes follow-ups only after a run, so queueing into an
+    // already-idle Session would strand the message in Pi's follow-up queue.
+    // Fall back to a regular prompt instead of silently dropping the submit.
+    if (!queueMode) {
+      await handlePromptSubmit(message, images);
       return;
     }
 
     const queuedMessage = await getRuntimeBridge().queueFollowUp({
-      piSessionId: liveProjection.piSessionId,
+      piSessionId,
       message,
       ...(images?.length ? { images } : {}),
     });

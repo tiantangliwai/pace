@@ -13,7 +13,6 @@ import { createChildApprovalBridge } from "./session-process-approval";
 import { resolveAgentDir } from "../workspace/sessions";
 import { createPaceModelRuntime } from "../workspace/account-models";
 import { resolveDataDir } from "../persistence/session-event-journal";
-import { diag } from "../dev-parallel-diag";
 
 registerBunOAuthFlows();
 const agentDir = resolveAgentDir();
@@ -35,11 +34,8 @@ const options = {
       cwd: input.cwd, agentDir, settingsManager,
       extensionFactories: createPaceBuiltInExtensions(),
     });
-    diag("worker.options.reloadStart", { pid: process.pid, cwd: input.cwd });
     await resourceLoader.reload();
-    diag("worker.options.reloadDone", { pid: process.pid });
     const modelRuntime = await createPaceModelRuntime({ agentDir, dataDir });
-    diag("worker.options.modelRuntimeDone", { pid: process.pid });
     return { agentDir, settingsManager, resourceLoader, modelRuntime };
   },
 };

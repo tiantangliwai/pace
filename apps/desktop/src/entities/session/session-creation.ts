@@ -1,10 +1,5 @@
 import type { RuntimeModelSelection, RuntimePromptImage } from "@pace/core";
 import { CHAT_PROJECT_ID } from "@pace/core";
-import { invoke as diagInvoke } from "@/shared/runtime";
-
-const diagFront = (tag: string, detail: Record<string, unknown> = {}) => {
-  void diagInvoke("diag_log", { tag, ...detail }).catch(() => {});
-};
 import { isChatProjectId } from "@/entities/project/chat-workspace";
 import type { SessionDraft } from "@/entities/session/session-drafts";
 import { PiRuntimeBridgeError, type PiRuntimeBridge } from "@/entities/runtime/pi-runtime-bridge";
@@ -133,7 +128,6 @@ export async function createSessionFromDraft(
     throw new Error("Session Draft target Project is required.");
   }
 
-  diagFront("front.create.enter", { projectId: draftProjectId });
   let failureStage: SessionCreationFailureStage = "preparing checkout";
   let projection = input.store.insert(
     createSessionProjection({
@@ -180,9 +174,7 @@ export async function createSessionFromDraft(
       occurredAt: now(),
     });
 
-    diagFront("front.create.checkoutDone", { sessionId: projection.id, chat: Boolean(chatCheckout) });
     failureStage = "starting runtime";
-    diagFront("front.create.startRuntime.begin", { sessionId: projection.id });
     const runtime = await input.bridge.startRuntime({
       sessionId: projection.id,
       projectId: draftProjectId,
@@ -190,13 +182,11 @@ export async function createSessionFromDraft(
       ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
       ...(input.preset ? { preset: input.preset } : {}),
     });
-    diagFront("front.create.startRuntime.done", { sessionId: projection.id, runtimeId: runtime.runtimeId });
     const piState = await input.bridge.createPiSessionState({
       runtimeId: runtime.runtimeId,
       projectId: draftProjectId,
       cwd: checkout.runtimeCwd,
     });
-    diagFront("front.create.piSessionState.done", { sessionId: projection.id, piSessionId: piState.piSessionId });
 
     // The store subscribes to the runtime's event streams here, so the
     // created Session keeps updating after this function returns.
@@ -232,7 +222,6 @@ export async function createSessionFromDraft(
       occurredAt: now(),
     });
 
-    diagFront("front.create.sendInitialPrompt.begin", { sessionId: projection.id, piSessionId: piState.piSessionId });
     const submittedAt = now();
     const accepted = await input.bridge.sendInitialPrompt({
       piSessionId: piState.piSessionId,
@@ -240,14 +229,12 @@ export async function createSessionFromDraft(
       ...(input.images?.length ? { images: input.images } : {}),
     });
 
-    diagFront("front.create.sendInitialPrompt.done", { sessionId: projection.id, accepted: accepted.accepted });
     commit({
       type: "runtime-event-received",
       stage: "accepted",
       submittedAt,
       event: accepted.event,
     });
-    diagFront("front.create.committed.accepted", { sessionId: projection.id });
 
     return {
       ok: true,
@@ -256,7 +243,6 @@ export async function createSessionFromDraft(
     };
   } catch (error) {
     const detail = failureDetail(error, failureStage);
-    diagFront("front.create.failed", { sessionId: projection.id, stage: failureStage, message: detail.message });
 
     commit({
       type: "creation-failed",
