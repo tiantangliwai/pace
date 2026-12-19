@@ -4,6 +4,7 @@ import {
   createToolSearchExtension,
   type InlineExtension,
 } from "@earendil-works/pi-coding-agent";
+import { createPaceGuardExtension } from "./pi-guard-extension";
 
 /**
  * SDK sessions do not load Pi's built-in extensions, so Pace supplies the same
@@ -18,5 +19,8 @@ export function createPaceBuiltInExtensions(): InlineExtension[] {
     { name: "codemode", factory: createCodemodeExtension(), replaceable: true, builtin: true },
     { name: "tool-search", factory: createToolSearchExtension(), replaceable: true, builtin: true },
     { name: "mcp", factory: createMcpExtension(), replaceable: true, builtin: true },
+    // Pace-only guard: fixed danger list via ctx.ui.confirm (ADR-0047/0048).
+    // Not replaceable -- an extension must not loosen the safety floor.
+    createPaceGuardExtension(),
   ];
 }
