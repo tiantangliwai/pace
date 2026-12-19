@@ -366,6 +366,7 @@ export function LiveSessionColumn({
         ? "foreground"
         : checkoutModeToExecutionMode(event.checkoutMode),
       ...(event.modelSelection ? { modelSelection: event.modelSelection } : {}),
+      ...(event.preset ? { preset: event.preset } : {}),
       ...(event.images?.length ? { images: event.images } : {}),
       store: projectionsStore,
       // The creator writes every step to the store; the first one, the

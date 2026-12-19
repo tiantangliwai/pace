@@ -15,6 +15,7 @@ import {
   shouldGenerateSessionTitle,
 } from "./session-auto-title";
 import type {
+  AgentPreset,
   ApprovalRequest,
   ApprovalResolution,
   PromptCommand,
@@ -31,6 +32,7 @@ import type {
 import {
   capabilityFromModel,
   compareModelCapabilities,
+  resolveAgentPreset,
   sortPromptCommands,
   thinkingLevelOrder,
   thinkingLevelsForModel,
@@ -707,11 +709,19 @@ export function createPublicPiSdkRuntimeFactory(
   const now = options.now ?? (() => new Date().toISOString());
 
   return async (input) => {
+    const preset = resolveAgentPreset(input.preset);
     const sessionOptions = {
       ...options.sessionOptions,
       ...await options.sessionOptionsFor?.(input),
       cwd: input.cwd,
     };
+    // A preset can only tighten: append its tool deny-list to whatever the
+    // host configured (never replace, so a host's own exclusions survive).
+    if (preset.excludeTools.length) {
+      sessionOptions.excludeTools = [
+        ...new Set([...(sessionOptions.excludeTools ?? []), ...preset.excludeTools]),
+      ];
+    }
     if (input.modelSelection) {
       const selection = input.modelSelection;
       const agentDir = sessionOptions.agentDir;

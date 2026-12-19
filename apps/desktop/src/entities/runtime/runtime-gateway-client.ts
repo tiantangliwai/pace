@@ -805,6 +805,7 @@ export function createRuntimeGatewayClient(
           cwd: input.checkout.runtimeCwd,
           checkout: input.checkout,
           ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+          ...(input.preset ? { preset: input.preset } : {}),
         });
         const runtime: PiRuntimeHandle = {
           runtimeId: snapshot.runtimeId,

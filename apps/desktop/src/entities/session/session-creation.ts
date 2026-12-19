@@ -29,6 +29,8 @@ export type CreateSessionFromDraftInput = {
   project: ProjectSessionCreationTarget;
   /** Optional model chosen on the draft composer before the session exists (DF-011). */
   modelSelection?: RuntimeModelSelection;
+  /** Optional agent preset (plan/build) chosen on the draft composer. */
+  preset?: import("@pace/core").AgentPreset;
   /** Image attachments for the first prompt; not persisted on the text draft. */
   images?: RuntimePromptImage[];
   executionMode?: "foreground" | "background";
@@ -178,6 +180,7 @@ export async function createSessionFromDraft(
       projectId: draftProjectId,
       checkout,
       ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+      ...(input.preset ? { preset: input.preset } : {}),
     });
     const piState = await input.bridge.createPiSessionState({
       runtimeId: runtime.runtimeId,

@@ -192,6 +192,12 @@ export {
 } from "./browser-annotation";
 
 export {
+  resolveAgentPreset,
+  type AgentPreset,
+  type AgentPresetConfig,
+} from "./agent-preset";
+
+export {
   APPROVAL_TIMEOUT_MS,
   type ApprovalKind,
   type ApprovalOption,

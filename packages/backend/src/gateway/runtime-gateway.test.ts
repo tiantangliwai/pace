@@ -2919,3 +2919,32 @@ describe("approval resolution command", () => {
     await sending;
   });
 });
+
+describe("agent preset on create_session", () => {
+  it("passes a valid preset through to the driver", async () => {
+    const base = createFakeRuntimeDriver();
+    const createSession = vi.spyOn(base, "createSession");
+    const service = createRuntimeGatewayService({
+      driver: base, journal: createInMemorySessionEventJournal(), projections: createInMemorySessionProjectionStore(),
+    });
+    const response = await service.handleRequest({
+      id: "create-plan", method: "create_session",
+      params: { sessionId: "app-preset", projectId: "p", cwd: "/repo", preset: "plan" },
+    });
+    expect(response.error).toBeUndefined();
+    expect(createSession.mock.calls[0][0]).toMatchObject({ preset: "plan" });
+  });
+
+  it("drops an invalid preset rather than trusting it", async () => {
+    const base = createFakeRuntimeDriver();
+    const createSession = vi.spyOn(base, "createSession");
+    const service = createRuntimeGatewayService({
+      driver: base, journal: createInMemorySessionEventJournal(), projections: createInMemorySessionProjectionStore(),
+    });
+    await service.handleRequest({
+      id: "create-bad", method: "create_session",
+      params: { sessionId: "app-preset", projectId: "p", cwd: "/repo", preset: "admin" },
+    });
+    expect(createSession.mock.calls[0][0]).not.toHaveProperty("preset");
+  });
+});

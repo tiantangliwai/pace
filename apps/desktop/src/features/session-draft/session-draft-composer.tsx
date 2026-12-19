@@ -73,6 +73,7 @@ import { type SessionProjection } from "@/entities/session/session-projection";
 import { useSessionProjectionsOptional } from "@/entities/session/use-session-projections";
 import { useProviderAuthStatus } from "@/entities/session/use-provider-auth-status";
 import { ProjectPicker } from "./project-picker";
+import { AgentPresetPicker } from "./agent-preset-picker";
 import { SessionCreationFailureDetail } from "./session-creation-failure-detail";
 
 export type SessionDraftSubmitEvent = {
@@ -82,6 +83,7 @@ export type SessionDraftSubmitEvent = {
   /** Branch a Git worktree starts from; absent means the Project's HEAD. */
   baseRef?: string;
   modelSelection?: RuntimeModelSelection;
+  preset?: import("@pace/core").AgentPreset;
   images?: RuntimePromptImage[];
 };
 
@@ -251,6 +253,7 @@ export function SessionDraftComposer({
   const modelCatalog = useModelCatalog();
   // Re-renders on a pick; the pick is also the stored last selection.
   const [pickedModel, setPickedModel] = useState<RuntimeModelSelection | null>(null);
+  const [pickedPreset, setPickedPreset] = useState<import("@pace/core").AgentPreset>("build");
   const sessionProjectionsStore = useSessionProjectionsOptional();
   const recentSessionModel = mostRecentSessionModelSelection(
     sessionProjectionsStore?.sessionProjections ?? [],
@@ -386,6 +389,7 @@ export function SessionDraftComposer({
       ...(draftModelControls?.selected
         ? { modelSelection: draftModelControls.selected }
         : {}),
+      ...(pickedPreset === "plan" ? { preset: pickedPreset } : {}),
     });
     attachments.clear();
   };
@@ -492,7 +496,12 @@ export function SessionDraftComposer({
               />
             }
             error={attachments.error}
-            footer={draftLocationRow}
+            footer={
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                {draftLocationRow}
+                <AgentPresetPicker selected={pickedPreset} onChange={setPickedPreset} />
+              </div>
+            }
             hasAttachments={attachments.items.length > 0}
             inputRef={draftInputRef}
             leadingTokenFor={leadingTokenFor}

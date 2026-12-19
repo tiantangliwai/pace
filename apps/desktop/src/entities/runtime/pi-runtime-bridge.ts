@@ -162,6 +162,7 @@ export type StartRuntimeInput = {
   projectId: string;
   checkout: ExecutionCheckout;
   modelSelection?: RuntimeModelSelection;
+  preset?: import("@pace/core").AgentPreset;
 };
 
 export type CreatePiSessionStateInput = {

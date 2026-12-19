@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { access } from "node:fs/promises";
 import type {
+  AgentPreset,
   ApprovalResolution,
   PromptCommand,
   RuntimeGatewayEventEnvelope,
@@ -51,6 +52,7 @@ export type CreateRuntimeSessionInput = {
   cwd: string;
   checkout?: unknown;
   modelSelection?: RuntimeModelSelection;
+  preset?: AgentPreset;
 };
 
 type RuntimeIdentityHighWater = { runSeq: number; nextUserIndex: number };
@@ -468,6 +470,7 @@ async function dispatchRuntimeGatewayRequest(input: {
         projectId: requiredString(params.projectId, "projectId"),
         cwd: requiredString(params.cwd, "cwd"),
         checkout: params.checkout,
+        ...(params.preset === "plan" || params.preset === "build" ? { preset: params.preset } : {}),
         ...(selection ? { modelSelection: {
           provider: requiredString(selection.provider, "provider"),
           modelId: requiredString(selection.modelId, "modelId"),
