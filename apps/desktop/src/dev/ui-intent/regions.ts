@@ -94,6 +94,10 @@ export const uiRegions: UiRegion[] = [
     match: { components: ["SessionDiagnosticsList"], testIds: ["session-diagnostics"] },
   },
   {
+    term: "Subagent",
+    match: { components: ["SubagentTopology"], testIds: ["subagent-topology"] },
+  },
+  {
     term: "Session Draft",
     match: { components: ["SessionDraftComposer"] },
   },
