@@ -15,6 +15,55 @@ export type ChangelogRelease = {
 // Ship release notes with the app so the history is also available offline.
 export const changelogReleases: readonly ChangelogRelease[] = [
   {
+    version: "0.3.2",
+    date: "2026-12-19",
+    title: "Parallel runs, safer tools and session recovery",
+    summary: "Run several Sessions at once, add follow-ups while a task is running, and explore past revisions with Revert to here. Tool approvals are now explicit, and Plan/Build presets, a subagent map and optional diagnostics make longer runs easier to steer.",
+    url: "https://github.com/tiantangliwai/pace/releases/tag/v0.3.2",
+    changes: [
+      {
+        kind: "added",
+        title: "Narrow tool approvals",
+        description: "Extensions can request confirm, select and input approvals through a private channel. Requests time out safely (fail closed), and only Allow once / Deny are offered — no promise of a session-wide remember that has no policy store behind it.",
+      },
+      {
+        kind: "added",
+        title: "Revert to here",
+        description: "Every user message has a Revert to here action. It opens a new Session whose conversation starts at that message in a fresh managed worktree, leaving the original Session and its files untouched.",
+      },
+      {
+        kind: "added",
+        title: "Plan and Build presets",
+        description: "Pick a Plan preset to keep a Session read-only (edits and shell tools are excluded), or Build for full access. The choice travels with the Session when it is created.",
+      },
+      {
+        kind: "added",
+        title: "Subagent topology",
+        description: "The Inspector shows the parent Session and its subagents with status, token and cost totals, and each subagent's capabilities. Observation is read-only — Pace never spawns subagents itself.",
+      },
+      {
+        kind: "added",
+        title: "Optional session diagnostics",
+        description: "Run typecheck and lint from the Files or Changes panel and see parsed results inline. Commands are fixed and read-only; results are not injected into the model and clicking a finding opens the file at that line.",
+      },
+      {
+        kind: "improved",
+        title: "Parallel Sessions and follow-ups",
+        description: "Starting a second Session no longer waits on another Session's projection writes, and adding a follow-up during a run skips the serial chain. A lost send response can no longer leave the composer stuck on Sending message — the input recovers and keeps your draft.",
+      },
+      {
+        kind: "improved",
+        title: "Safer commands and configured providers first",
+        description: "A builtin guard asks before equivalent dangerous shell commands (such as rm -r -f or a forced git push). Configured providers and models now sort ahead of unconfigured ones, and the chat column grows on large screens.",
+      },
+      {
+        kind: "fixed",
+        title: "Context and queue consistency",
+        description: "Out-of-range journal identities are ignored on resume, cross-Session opens wait for their own projection, and queued follow-ups no longer leave a stale steered row or get dropped when a run ends mid-submit.",
+      },
+    ],
+  },
+  {
     version: "0.3.1",
     date: "2026-12-18",
     title: "Windows build, custom providers and a Chinese interface",

@@ -2,8 +2,8 @@
 /**
  * Build the Windows x64 installer for Pace.
  *
- * The installer is an NSIS setup that lets the user pick the install
- * directory (`oneClick: false` + `allowToChangeInstallationDirectory: true`
+ * The installer is a per-user NSIS setup that updates in place
+ * (`oneClick: true` + `perMachine: false` + `allowToChangeInstallationDirectory: false`
  * in electron-builder.yml). This script guards that contract, runs the same
  * steps as `bun run dist:win`, and reports the produced artifact.
  *
@@ -101,20 +101,25 @@ function run(label, command, commandArgs, env = process.env) {
 }
 
 /**
- * The installer must stay a non-one-click NSIS setup: a one-click installer
- * silently drops the user into %LOCALAPPDATA%\Programs and cannot be pointed
- * at another drive, which is exactly what this script promises not to ship.
+ * The installer must be a per-user NSIS setup that updates in place: the
+ * one-click install into %LOCALAPPDATA%\Programs is remembered, so later builds
+ * replace it without walking the user through a directory picker again. The
+ * two NSIS flags must stay paired — oneClick with a directory page enabled
+ * makes electron-builder fall back to the assisted installer.
  */
-function assertInstallerAllowsDirectoryChoice(builderYaml) {
+function assertInstallerUpdatesInPlace(builderYaml) {
   const problems = [];
   const nsis = readYamlSection(builderYaml, "nsis");
   const win = readYamlSection(builderYaml, "win");
 
-  if (!/^\s*oneClick:\s*false\s*$/m.test(nsis)) {
-    problems.push("nsis.oneClick must be false so the setup wizard is shown.");
+  if (!/^\s*oneClick:\s*true\s*$/m.test(nsis)) {
+    problems.push("nsis.oneClick must be true for an in-place per-user install.");
   }
-  if (!/^\s*allowToChangeInstallationDirectory:\s*true\s*$/m.test(nsis)) {
-    problems.push("nsis.allowToChangeInstallationDirectory must be true.");
+  if (!/^\s*allowToChangeInstallationDirectory:\s*false\s*$/m.test(nsis)) {
+    problems.push("nsis.allowToChangeInstallationDirectory must be false with oneClick.");
+  }
+  if (!/^\s*perMachine:\s*false\s*$/m.test(nsis)) {
+    problems.push("nsis.perMachine must be false so the install is per-user.");
   }
   if (!/target:\s*nsis/.test(win) || !/-\s*x64/.test(win)) {
     problems.push("win.target must include the nsis target for x64.");
@@ -125,7 +130,7 @@ function assertInstallerAllowsDirectoryChoice(builderYaml) {
 
   if (problems.length > 0) {
     fail(
-      `electron-builder.yml does not allow choosing the install directory:\n  - ${problems.join("\n  - ")}`,
+      `electron-builder.yml does not describe a per-user in-place installer:\n  - ${problems.join("\n  - ")}`,
     );
   }
 }
@@ -284,7 +289,7 @@ function main() {
   }
 
   const builderYaml = readFileSync(resolve(repoRoot, "electron-builder.yml"), "utf8");
-  assertInstallerAllowsDirectoryChoice(builderYaml);
+  assertInstallerUpdatesInPlace(builderYaml);
 
   const { version } = readJson("package.json");
   console.log(`Pace ${version} — Windows x64 NSIS installer`);
