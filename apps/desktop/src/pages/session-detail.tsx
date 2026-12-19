@@ -44,7 +44,12 @@ import {
   applyAgentRuntimeEvent,
   createSessionRuntimeModel,
 } from "@/entities/session/session-runtime-model";
-import { listSessions } from "@/entities/session/sessions";
+import {
+  formatCost as formatSessionCost,
+  formatTokens as formatSessionTokens,
+  listSessions,
+} from "@/entities/session/sessions";
+import { SubagentTopology } from "@/widgets/subagent-dock/subagent-topology";
 
 export type {
   SessionContentPart,
@@ -314,6 +319,10 @@ export function SessionDetailView({
   const selectedSubagent = lookupSubagentByOwnerToolCallId(
     subagentsByOwnerToolCallId,
     selectedStep?.toolCallId,
+  );
+  const subagentRecords = useMemo(
+    () => (subagentsByOwnerToolCallId ? [...subagentsByOwnerToolCallId.values()] : []),
+    [subagentsByOwnerToolCallId],
   );
   const childSession =
     selectedStep?.name === "Agent" && selectedSubagent?.childSessionId
@@ -704,7 +713,15 @@ export function SessionDetailView({
                 onTabChange={setTab}
               />
             ) : (
-              <div className="flex h-full items-center justify-center px-6">
+              <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4">
+                {subagentRecords.length > 0 ? (
+                  <SubagentTopology
+                    parentSessionId={sessionId}
+                    records={subagentRecords}
+                    formatCost={formatSessionCost}
+                    formatTokens={formatSessionTokens}
+                  />
+                ) : null}
                 <p className="text-center text-xs leading-5 text-muted">
                   Select a step to inspect it.
                   <br />

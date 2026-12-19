@@ -160,6 +160,21 @@ describe("SessionDetailView (Trajectory Cockpit)", () => {
     expect(container.querySelector('[data-slot="trajectory-tally"]')?.textContent).toContain("runs");
   });
 
+  it("shows the parent subagent topology in the Inspector empty state", () => {
+    render(
+      <SessionDetailView
+        session={agentToolSession()}
+        sessionId="parent-session"
+        subagentsByOwnerToolCallId={new Map([["call-agent", agentSubagentRecord()]])}
+      />,
+    );
+
+    const topology = screen.getByTestId("subagent-topology");
+    expect(within(topology).getByTestId("subagent-topology-parent")).toHaveTextContent("parent-session");
+    expect(within(topology).getByText("child-1")).toBeInTheDocument();
+    expect(screen.getByText(/Select a step to inspect it/)).toBeInTheDocument();
+  });
+
   it("virtualizes the ledger by Active Run and keeps heavy payloads unmounted", () => {
     const session = makeLargeSessionDetail();
     const { container } = render(<SessionDetailView session={session} sessionId={session.id} />);
