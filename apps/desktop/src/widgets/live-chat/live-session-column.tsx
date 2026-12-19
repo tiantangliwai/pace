@@ -735,7 +735,7 @@ export function LiveSessionColumn({
             "",
             chatFork
               ? "Pace will create a new Chat Session whose conversation starts at this message."
-              : "Pace will create a new Session at this message boundary. Git Projects use a managed worktree, restoring files to this point; the original Session is kept.",
+              : "Pace will create a new Session whose conversation starts at this message, using a fresh managed worktree from the current state. Files are not rewound to this point; the original Session is kept.",
             "The message text will be pre-filled in the new composer.",
           ].join("\n")
         : chatFork

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildDiagnosticCommandLine,
   collectSessionDiagnostics,
   parseSessionDiagnostics,
   type SessionDiagnosticsRunner,
@@ -55,6 +56,62 @@ describe("session diagnostics parsing", () => {
 
     expect(parseSessionDiagnostics("typecheck", output, "/repo")).toHaveLength(1);
   });
+
+  it("parses the real ESLint unix formatter output with [Error/rule] suffix", () => {
+    const output = [
+      "src/a.ts:3:9: Missing return type [Error/@typescript-eslint/explicit-module-boundary-types]",
+      "src/b.ts:7:2: Unused variable [Warning/no-unused-vars]",
+      "src/c.ts:11:5: Something odd [Warn]",
+    ].join("\n");
+
+    expect(parseSessionDiagnostics("lint", output, "/repo")).toEqual([
+      {
+        source: "lint",
+        severity: "error",
+        file: "src/a.ts",
+        line: 3,
+        column: 9,
+        message: "Missing return type",
+        code: "@typescript-eslint/explicit-module-boundary-types",
+      },
+      {
+        source: "lint",
+        severity: "warning",
+        file: "src/b.ts",
+        line: 7,
+        column: 2,
+        message: "Unused variable",
+        code: "no-unused-vars",
+      },
+      {
+        source: "lint",
+        severity: "warning",
+        file: "src/c.ts",
+        line: 11,
+        column: 5,
+        message: "Something odd",
+        code: undefined,
+      },
+    ]);
+  });
+});
+
+describe("buildDiagnosticCommandLine", () => {
+  it("quotes executables and arguments containing spaces", () => {
+    expect(
+      buildDiagnosticCommandLine("C:\\Program Files\\nodejs\\npm.cmd", [
+        "run",
+        "typecheck",
+      ]),
+    ).toBe('"C:\\Program Files\\nodejs\\npm.cmd" run typecheck');
+  });
+
+  it("escapes embedded double quotes and leaves simple tokens untouched", () => {
+    expect(buildDiagnosticCommandLine("bun", ["run", 'say "hi"'])).toBe(
+      'bun run "say ""hi"""',
+    );
+    expect(buildDiagnosticCommandLine("npm", ["run", "lint"])).toBe("npm run lint");
+  });
 });
 
 describe("collectSessionDiagnostics", () => {
@@ -107,5 +164,28 @@ describe("collectSessionDiagnostics", () => {
     expect(typecheck).toMatchObject({ ok: false, exitCode: null, error: "bun not found" });
     expect(report.checks).toHaveLength(2);
     expect(report.diagnostics).toEqual([]);
+  });
+
+  it("surfaces a null-exit failure message in check.error", async () => {
+    const runner = vi.fn<SessionDiagnosticsRunner>(async ({ args }) => {
+      if (args[args.length - 1] === "typecheck") {
+        return {
+          stdout: "",
+          stderr: "spawn ENOENT",
+          exitCode: null,
+          durationMs: 5,
+        };
+      }
+      return { stdout: "", stderr: "", exitCode: 0, durationMs: 1 };
+    });
+
+    const report = await collectSessionDiagnostics({
+      checkoutRoot: "/repo",
+      runner,
+      sessionId: "session-1",
+    });
+    const typecheck = report.checks.find((check) => check.source === "typecheck");
+
+    expect(typecheck).toMatchObject({ ok: false, exitCode: null, error: "spawn ENOENT" });
   });
 });

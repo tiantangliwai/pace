@@ -135,6 +135,18 @@ function unsupported(capability: string, detail: string): never {
 // ended. The boundary only stamps a piEntryId on the synthetic user message —
 // root sessions emit no second user message — so past this window we return
 // the synthetic message unstamped instead of blocking.
+//
+// Known limitation (documented, deliberately not backfilled): if the boundary
+// arrives after this deadline, that turn's synthetic message keeps no
+// piEntryId, so Fork/Revert is unavailable on it. Re-emitting a stamped
+// message_update is NOT safe: the Gateway mints a fresh envelope id per emit,
+// and addLegacyChatEventToModel only merges on an equal envelope id or equal
+// piEntryId. A new id against a message with no piEntryId creates a `#piEntryId`
+// collision key — a duplicate bubble that breaks DF-008 user-turn identity.
+// RPC acks cannot reuse the original envelope id, so there is no safe late
+// backfill; lengthening the wait reintroduces the "Sending message…" stall.
+// We keep the unstamped turn rather than trade a rare missing Fork for a
+// duplicate message or a blocked composer.
 const USER_BOUNDARY_WAIT_MS = 2_000;
 
 function withDeadline<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {

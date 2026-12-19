@@ -24,6 +24,18 @@ describe("isDangerCommand", () => {
     expect(isDangerCommand(command)).toBe(true);
   });
 
+  it.each([
+    "rm -r -f /repo/node_modules",
+    "rm -f -r /repo/node_modules",
+    "rm  -rf /repo/node_modules",
+    "rm -rF /repo/node_modules",
+    "git push origin -f",
+    "git push origin main --force",
+    "sudo\tapt-get install x",
+  ])("flags an equivalent spelling of a danger command: %s", (command) => {
+    expect(isDangerCommand(command)).toBe(true);
+  });
+
   it.each(["rm file.txt", "git status", "ls -la", "npm run build", "git push origin main"])(
     "allows safe command: %s", (command) => {
       expect(isDangerCommand(command)).toBe(false);

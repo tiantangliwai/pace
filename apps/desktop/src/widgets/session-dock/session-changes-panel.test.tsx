@@ -10,8 +10,8 @@ import { render } from "@/test/render";
 import { SessionChangesPanel } from "./session-changes-panel";
 
 vi.mock("@/entities/session/session-diff-viewer", () => ({
-  default: ({ patch, style }: { patch: string; style: string }) => (
-    <div data-testid="session-diff-viewer" data-style={style}>
+  default: ({ patch, style, line }: { patch: string; style: string; line?: number }) => (
+    <div data-testid="session-diff-viewer" data-style={style} data-line={line}>
       {patch}
     </div>
   ),
@@ -443,5 +443,8 @@ describe("Session changes action surface", () => {
     expect(screen.getAllByTestId("session-diagnostics-row")).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Run diagnostics" }));
     expect(run).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByTestId("session-diagnostics-row"));
+    expect(screen.getByTestId("session-diff-viewer")).toHaveAttribute("data-line", "12");
   });
 });

@@ -109,12 +109,14 @@ export function SessionChangesPanel({
     () => new Set(),
   );
   const [currentPath, setCurrentPath] = useState<string | null>(null);
+  const [currentLine, setCurrentLine] = useState<number | undefined>(undefined);
   const sectionRefs = useRef(new Map<string, HTMLDivElement>());
 
   // Another Session is another review; its folds start from scratch.
   useEffect(() => {
     setClosedPaths(new Set());
     setCurrentPath(null);
+    setCurrentLine(undefined);
   }, [sessionId]);
 
   // Each read yields a new object; keep folds for files that survived and let
@@ -130,6 +132,7 @@ export function SessionChangesPanel({
     setCurrentPath((current) =>
       current !== null && present.has(current) ? current : null,
     );
+    setCurrentLine(undefined);
   }, [changes]);
 
   const files = changes?.files ?? [];
@@ -142,7 +145,9 @@ export function SessionChangesPanel({
     setClosedPaths(anyOpen ? new Set(files.map((file) => file.path)) : new Set());
   };
 
-  const navigateTo = useCallback((path: string) => {
+  const navigateTo = useCallback((path: string, line?: number) => {
+    setCurrentPath(path);
+    setCurrentLine(line);
     setClosedPaths((current) => {
       if (!current.has(path)) return current;
       const next = new Set(current);
@@ -168,7 +173,7 @@ export function SessionChangesPanel({
     files.length > 0;
 
   useEffect(() => {
-    if (hasReview && target?.sessionId === sessionId) navigateTo(target.path);
+    if (hasReview && target?.sessionId === sessionId) navigateTo(target.path, target.line);
   }, [hasReview, target, sessionId, navigateTo]);
 
   return (
@@ -237,7 +242,7 @@ export function SessionChangesPanel({
           error={diagnostics?.error ?? null}
           report={diagnostics?.report ?? null}
           running={diagnostics?.running ?? false}
-          onOpenFile={(path) => navigateTo(path)}
+          onOpenFile={(path, line) => navigateTo(path, line)}
         />
 
         {!sessionId ? (
@@ -366,7 +371,13 @@ export function SessionChangesPanel({
                             <SessionDiffViewer
                               cacheKey={`${changes.sessionId}:${changes.generatedAt}:${file.path}`}
                               patch={file.patch}
-                              line={target?.sessionId === sessionId && target.path === file.path ? target.line : undefined}
+                              line={
+                                currentPath === file.path
+                                  ? currentLine
+                                  : target?.sessionId === sessionId && target.path === file.path
+                                    ? target.line
+                                    : undefined
+                              }
                               style="unified"
                             />
                           </Suspense>

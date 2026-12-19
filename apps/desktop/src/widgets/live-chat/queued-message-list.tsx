@@ -50,6 +50,11 @@ export function QueuedMessageList({
     (queuedMessage) =>
       queuedMessage.status !== "processing" && queuedMessage.status !== "steered",
   );
+  // Reorder is a pending-only operation: withdrawn rows remain visible for the
+  // record, but the backend rejects them as stale ids (pi-sdk-runtime-adapter).
+  const pendingIds = queuedMessages
+    .filter((queuedMessage) => queuedMessage.status === "pending")
+    .map((queuedMessage) => queuedMessage.id);
   const { present, onExitTransitionEnd } = usePresenceList(
     queuedMessages,
     (queuedMessage) => queuedMessage.id,
@@ -107,6 +112,7 @@ export function QueuedMessageList({
             onDragOver={(event) => {
               if (
                 !reorderable ||
+                !pending ||
                 reorderInFlightRef.current ||
                 !draggingIdRef.current ||
                 draggingIdRef.current === queuedMessage.id
@@ -139,6 +145,7 @@ export function QueuedMessageList({
               setDropTarget(null);
               if (
                 !reorderable ||
+                !pending ||
                 reorderInFlightRef.current ||
                 !fromId ||
                 fromId === queuedMessage.id
@@ -146,20 +153,22 @@ export function QueuedMessageList({
                 return;
               }
               const orderedIds = moveId(
-                queuedMessages.map((item) => item.id),
+                pendingIds,
                 fromId,
                 queuedMessage.id,
                 edge,
               );
-              if (orderedIds.join("\0") === queuedMessages.map((item) => item.id).join("\0")) {
+              if (orderedIds.join("\0") === pendingIds.join("\0")) {
                 return;
               }
               reorderInFlightRef.current = true;
               setReorderInFlight(true);
-              void Promise.resolve(onReorder?.(orderedIds)).finally(() => {
-                reorderInFlightRef.current = false;
-                setReorderInFlight(false);
-              });
+              void Promise.resolve(onReorder?.(orderedIds))
+                .catch(() => {})
+                .finally(() => {
+                  reorderInFlightRef.current = false;
+                  setReorderInFlight(false);
+                });
             }}
             onExitTransitionEnd={() => onExitTransitionEnd(key)}
             onSteer={

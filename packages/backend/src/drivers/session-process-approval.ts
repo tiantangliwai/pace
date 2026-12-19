@@ -3,7 +3,11 @@
 // ui_request to the parent and waits for the correlated ui_response. The
 // parent's answer is fed back through `resolveUiResponse`.
 
-import type { ApprovalRequest, ApprovalResolution } from "@pace/core";
+import {
+  failClosedApprovalResolution,
+  type ApprovalRequest,
+  type ApprovalResolution,
+} from "@pace/core";
 import type { SessionProcessMessage } from "./session-process-protocol";
 
 export type ChildApprovalBridge = {
@@ -18,14 +22,27 @@ export function createChildApprovalBridge(
   const pending = new Map<number, (resolution: ApprovalResolution) => void>();
   return {
     requester: (request) => new Promise<ApprovalResolution>((resolve) => {
-      pending.set(request.id, resolve);
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (resolution: ApprovalResolution) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        pending.delete(request.id);
+        resolve(resolution);
+      };
+      pending.set(request.id, finish);
+      // The renderer also times out and clears its dialog. This is the child
+      // side backstop: an extension must never hang on a lost/noisy channel.
+      timer = setTimeout(
+        () => finish(failClosedApprovalResolution(request)),
+        Math.max(0, request.timeoutMs),
+      );
+      timer.unref?.();
       send({ type: "ui_request", request });
     }),
     resolveUiResponse: (resolution) => {
-      const resolve = pending.get(resolution.id);
-      if (!resolve) return;
-      pending.delete(resolution.id);
-      resolve(resolution);
+      pending.get(resolution.id)?.(resolution);
     },
   };
 }

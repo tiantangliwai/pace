@@ -207,6 +207,7 @@ export {
 
 export {
   APPROVAL_TIMEOUT_MS,
+  failClosedApprovalResolution,
   type ApprovalKind,
   type ApprovalOption,
   type ApprovalRequest,

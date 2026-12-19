@@ -38,3 +38,12 @@ export type ApprovalResolution = {
   value?: string | null;
   remember?: ApprovalRememberScope;
 };
+
+/** Timeout and lost-channel path: never turn a permission gate into an approval. */
+export function failClosedApprovalResolution(
+  request: Pick<ApprovalRequest, "id" | "kind">,
+): ApprovalResolution {
+  return request.kind === "confirm"
+    ? { id: request.id, confirmed: false, remember: "once" }
+    : { id: request.id, value: null, remember: "once" };
+}

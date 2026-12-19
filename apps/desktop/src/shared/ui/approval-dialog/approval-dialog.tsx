@@ -26,11 +26,12 @@ function ConfirmChoices({
 }: {
   onResolve: (scope: ApprovalRememberScope | "deny") => void;
 }) {
+  // Only "once" is real today: ADR-0047 §3 defers policy storage/matching, so
+  // session/project "remember" buttons would be promises the backend cannot
+  // keep (no cache consumes the scope). Keep the surface honest.
   return (
     <HStack gap={2} wrap="wrap">
       <Button variant="primary" label="Allow once" onClick={() => onResolve("once")} />
-      <Button variant="secondary" label="Allow this session" onClick={() => onResolve("session")} />
-      <Button variant="secondary" label="Allow this project" onClick={() => onResolve("project")} />
       <Button variant="ghost" label="Deny" onClick={() => onResolve("deny")} />
     </HStack>
   );

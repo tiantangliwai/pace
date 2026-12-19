@@ -3,7 +3,11 @@
 // dialog shows one request at a time and resolves it back through the Gateway.
 // Kept outside PiRuntimeBridge so every bridge/mock stays unchanged.
 
-import type { ApprovalRequest, ApprovalResolution } from "@pace/core";
+import {
+  failClosedApprovalResolution,
+  type ApprovalRequest,
+  type ApprovalResolution,
+} from "@pace/core";
 import { onBackendEvent, invoke } from "@/shared/runtime";
 
 export type ApprovalStore = {
@@ -23,11 +27,43 @@ export function createApprovalStore(deps: Deps): ApprovalStore {
   const listeners = new Set<() => void>();
   let current: ApprovalRequest | null = null;
   let resolving = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const notify = () => { for (const listener of listeners) listener(); };
+  const clearTimer = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const settle = async (resolution: ApprovalResolution) => {
+    if (!current || resolving || resolution.id !== current.id) return;
+    clearTimer();
+    resolving = true;
+    const active = current;
+    current = null;
+    notify();
+    try {
+      await deps.invokeCommand("resolve_approval", {
+        piSessionId: active.piSessionId,
+        id: resolution.id,
+        ...(resolution.confirmed !== undefined ? { confirmed: resolution.confirmed } : {}),
+        ...(resolution.value !== undefined ? { value: resolution.value } : {}),
+        ...(resolution.remember ? { remember: resolution.remember } : {}),
+      });
+    } finally {
+      resolving = false;
+      pump();
+    }
+  };
   const pump = () => {
     if (resolving || current) return;
+    clearTimer();
     current = queue.shift() ?? null;
+    if (current) {
+      const active = current;
+      timer = setTimeout(() => {
+        void settle(failClosedApprovalResolution(active));
+      }, active.timeoutMs);
+    }
     notify();
   };
   const fromPayload = (payload: Record<string, unknown>): ApprovalRequest | null => {
@@ -59,26 +95,11 @@ export function createApprovalStore(deps: Deps): ApprovalStore {
       return () => { listeners.delete(listener); };
     },
     getSnapshot: () => current,
-    async resolve(resolution) {
-      if (!current || resolving) return;
-      resolving = true;
-      const active = current;
-      current = null;
-      notify();
-      try {
-        await deps.invokeCommand("resolve_approval", {
-          piSessionId: active.piSessionId,
-          id: resolution.id,
-          ...(resolution.confirmed !== undefined ? { confirmed: resolution.confirmed } : {}),
-          ...(resolution.value !== undefined ? { value: resolution.value } : {}),
-          ...(resolution.remember ? { remember: resolution.remember } : {}),
-        });
-      } finally {
-        resolving = false;
-        pump();
-      }
+    resolve(resolution) {
+      return settle(resolution);
     },
     dispose() {
+      clearTimer();
       unsubscribe();
       listeners.clear();
       queue.length = 0;

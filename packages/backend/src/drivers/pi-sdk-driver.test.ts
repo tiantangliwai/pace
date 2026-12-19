@@ -302,10 +302,12 @@ describe("Pi SDK driver", () => {
     }
   });
 
-  it("releases send_prompt on a deadline when Pi holds back the user boundary", async () => {
+  it("releases send_prompt on a deadline and never backfills a late boundary", async () => {
     vi.useFakeTimers();
     try {
       let resolvePrompt: (() => void) | undefined;
+      let resolveBoundary: ((b: { piEntryId?: string }) => void) | undefined;
+      const emitted: PiSdkRuntimeEvent[] = [];
       const sendPrompt = vi.fn(
         () =>
           new Promise<void>((resolve) => {
@@ -313,7 +315,10 @@ describe("Pi SDK driver", () => {
           }),
       );
       const waitForNextUserMessageBoundary = vi.fn(
-        () => new Promise<{ piEntryId?: string }>(() => {}),
+        () =>
+          new Promise<{ piEntryId?: string }>((resolve) => {
+            resolveBoundary = resolve;
+          }),
       );
       const driver = createPiSdkDriver({
         runtimeFactory: async () => ({
@@ -327,6 +332,7 @@ describe("Pi SDK driver", () => {
         projectId: "pig",
         cwd: "/Users/void/code/opensource/Pig",
       });
+      driver.onEvent?.((event) => emitted.push(event));
 
       let settled = false;
       const response = driver.sendPrompt({
@@ -349,6 +355,13 @@ describe("Pi SDK driver", () => {
       });
       expect(response).not.toHaveProperty("payload.piEntryId");
       expect(sendPrompt).toHaveBeenCalledOnce();
+
+      // A boundary arriving after the deadline must not emit a second stamped
+      // message: a fresh envelope id would create a duplicate user bubble
+      // (DF-008). The unstamped turn is the deliberate, safe outcome.
+      resolveBoundary?.({ piEntryId: "pi-entry-late" });
+      await Promise.resolve();
+      expect(emitted.filter((event) => "piEntryId" in ((event.payload ?? {}) as object))).toEqual([]);
 
       resolvePrompt?.();
       await response.catch(() => undefined);

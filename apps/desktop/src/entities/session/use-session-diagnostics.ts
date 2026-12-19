@@ -22,6 +22,7 @@ export function useSessionDiagnostics({
   run?: (sessionId: string) => Promise<SessionDiagnostics>;
 }): SessionDiagnosticsView {
   const generation = useRef(0);
+  const requestToken = useRef(0);
   const inFlight = useRef(false);
   const [report, setReport] = useState<SessionDiagnostics | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +30,7 @@ export function useSessionDiagnostics({
 
   useEffect(() => {
     generation.current += 1;
+    requestToken.current += 1;
     inFlight.current = false;
     setReport(null);
     setError(null);
@@ -38,20 +40,24 @@ export function useSessionDiagnostics({
   const execute = useCallback(async () => {
     if (!sessionId || inFlight.current) return;
     const currentGeneration = generation.current;
+    // A session switch or clear invalidates the old request; its finally must
+    // not release the lock for a newer request that started meanwhile.
+    const token = ++requestToken.current;
     inFlight.current = true;
     setRunning(true);
     setError(null);
     try {
       const next = await run(sessionId);
-      if (currentGeneration === generation.current) {
+      if (currentGeneration === generation.current && token === requestToken.current) {
         setReport(next);
       }
     } catch (cause) {
-      if (currentGeneration === generation.current) {
+      if (currentGeneration === generation.current && token === requestToken.current) {
         setReport(null);
         setError(cause instanceof Error ? cause.message : String(cause));
       }
     } finally {
+      if (token !== requestToken.current) return;
       inFlight.current = false;
       if (currentGeneration === generation.current) setRunning(false);
     }
@@ -59,6 +65,8 @@ export function useSessionDiagnostics({
 
   const clear = useCallback(() => {
     generation.current += 1;
+    requestToken.current += 1;
+    inFlight.current = false;
     setReport(null);
     setError(null);
     setRunning(false);

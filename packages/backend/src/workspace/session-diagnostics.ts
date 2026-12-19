@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { exec, execFile } from "node:child_process";
 import { isAbsolute, relative } from "node:path";
 import { homedir } from "node:os";
 import type {
@@ -49,6 +49,13 @@ export function resolveDiagnosticsPackageManager(): string[] {
   return resolvedManager;
 }
 
+/** Windows cmd.exe splits an unquoted path at the first space in Program Files. */
+export function buildDiagnosticCommandLine(command: string, args: string[]) {
+  const quote = (value: string) =>
+    /[\s"&|<>^]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  return [command, ...args].map(quote).join(" ");
+}
+
 export const defaultSessionDiagnosticsRunner: SessionDiagnosticsRunner = async ({
   command,
   args,
@@ -66,25 +73,31 @@ export const defaultSessionDiagnosticsRunner: SessionDiagnosticsRunner = async (
   try {
     const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>(
       (resolveResult, reject) => {
-        execFile(
-          command,
-          args,
-          {
-            cwd,
-            env,
-            timeout: timeoutMs,
-            maxBuffer: 2 * 1024 * 1024,
-            shell: process.platform === "win32",
-            windowsHide: true,
-          },
-          (error, stdout, stderr) => {
-            if (error) {
-              reject(Object.assign(error, { stdout: stdout ?? "", stderr: stderr ?? "" }));
-              return;
-            }
-            resolveResult({ stdout: stdout ?? "", stderr: stderr ?? "" });
-          },
-        );
+        const options = {
+          cwd,
+          env,
+          timeout: timeoutMs,
+          maxBuffer: 2 * 1024 * 1024,
+          windowsHide: true,
+        };
+        const done = (
+          error: Error | null,
+          stdout: string | Buffer,
+          stderr: string | Buffer,
+        ) => {
+          if (error) {
+            reject(Object.assign(error, { stdout: stdout ?? "", stderr: stderr ?? "" }));
+            return;
+          }
+          resolveResult({ stdout: stdout.toString(), stderr: stderr.toString() });
+        };
+        if (process.platform === "win32") {
+          // execFile + shell does not quote the executable, which breaks any
+          // package manager installed under "C:\Program Files".
+          exec(buildDiagnosticCommandLine(command, args), options, done);
+        } else {
+          execFile(command, args, { ...options, shell: false }, done);
+        }
       },
     );
     return { stdout, stderr, exitCode: 0, durationMs: Date.now() - started };
@@ -139,6 +152,9 @@ function severity(value: string): SessionDiagnostic["severity"] {
 
 const TYPESCRIPT_LINE =
   /^(.*?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s*(.+)$/i;
+// ESLint's real `unix` formatter uses `msg [Error/rule]`, not `error - msg`.
+const ESLINT_UNIX_BRACKET_LINE =
+  /^(.*?):(\d+):(\d+):\s+(.+?)\s+\[(Error|Warning|Warn)(?:\/([^\]]+))?\]$/i;
 const ESLINT_UNIX_LINE =
   /^(.*?):(\d+):(\d+):\s+(error|warning)\s+-\s+(.+?)(?:\s+\(([^)]+)\))?$/i;
 const ESLINT_STYLISH_LINE =
@@ -182,6 +198,21 @@ export function parseSessionDiagnostics(
         message: typescript[6]?.trim() ?? "",
         code: typescript[5],
       });
+      continue;
+    }
+
+    const unixBracket = ESLINT_UNIX_BRACKET_LINE.exec(line);
+    if (unixBracket) {
+      add({
+        source,
+        severity: severity(unixBracket[5] ?? ""),
+        file: relativePath(unixBracket[1] ?? "", cwd),
+        line: Number(unixBracket[2]),
+        column: Number(unixBracket[3]),
+        message: unixBracket[4]?.trim() ?? "",
+        code: unixBracket[6],
+      });
+      currentFile = undefined;
       continue;
     }
 
@@ -257,6 +288,12 @@ export async function collectSessionDiagnostics(input: {
         input.checkoutRoot,
       );
       truncated ||= bounded.truncated || parsed.length >= MAX_DIAGNOSTICS;
+      const startError =
+        result.exitCode === null
+          ? result.stderr.trim() ||
+            combined.trim() ||
+            `The ${definition.source} command could not be started.`
+          : undefined;
       checks.push({
         source: definition.source,
         command,
@@ -264,6 +301,7 @@ export async function collectSessionDiagnostics(input: {
         exitCode: result.exitCode,
         durationMs: result.durationMs,
         output: bounded.output,
+        ...(startError ? { error: startError } : {}),
       });
       diagnostics.push(...parsed);
     } catch (error) {

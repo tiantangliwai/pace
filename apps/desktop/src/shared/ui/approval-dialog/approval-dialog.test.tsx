@@ -7,7 +7,7 @@ import { ApprovalDialogContent } from "./approval-dialog";
 const base = { id: 1, sessionId: "s", piSessionId: "pi", timeoutMs: 30_000 };
 
 describe("ApprovalDialogContent", () => {
-  it("offers allow once/session/project and deny for confirm", async () => {
+  it("offers only allow-once and deny for confirm (no unbacked remember scope)", async () => {
     const onResolve = vi.fn();
     const user = userEvent.setup();
     render(
@@ -17,8 +17,10 @@ describe("ApprovalDialogContent", () => {
       />,
     );
     expect(screen.getByText("write_file")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Allow this project" }));
-    expect(onResolve).toHaveBeenCalledWith({ id: 1, confirmed: true, remember: "project" } satisfies ApprovalResolution);
+    expect(screen.queryByRole("button", { name: "Allow this project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Allow this session" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Allow once" }));
+    expect(onResolve).toHaveBeenCalledWith({ id: 1, confirmed: true, remember: "once" } satisfies ApprovalResolution);
   });
 
   it("denies with remember once", async () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApprovalStore } from "./approval-store";
 import type { ApprovalRequest } from "@pace/core";
 
@@ -22,6 +22,8 @@ const request = (id: number): ApprovalRequest => ({
   id, sessionId: "s", piSessionId: "pi", kind: "confirm",
   title: "Allow?", message: "write_file", timeoutMs: 30_000,
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("approval store", () => {
   it("queues requests and shows one at a time", () => {
@@ -56,5 +58,32 @@ describe("approval store", () => {
     expect(invokeCommand).toHaveBeenCalledWith("resolve_approval", {
       piSessionId: "pi", id: 3, value: "beta",
     });
+  });
+
+  it("auto-denies a timed-out request and pumps the queue", async () => {
+    vi.useFakeTimers();
+    const { store, raise, invokeCommand } = harness();
+    raise(request(1));
+    raise(request(2));
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(invokeCommand).toHaveBeenCalledWith("resolve_approval", {
+      piSessionId: "pi", id: 1, confirmed: false, remember: "once",
+    });
+    expect(store.getSnapshot()?.id).toBe(2);
+  });
+
+  it("fails a timed-out select closed instead of choosing an option", async () => {
+    vi.useFakeTimers();
+    const { store, raise, invokeCommand } = harness();
+    raise({ ...request(4), kind: "select" });
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(invokeCommand).toHaveBeenCalledWith("resolve_approval", {
+      piSessionId: "pi", id: 4, value: null, remember: "once",
+    });
+    expect(store.getSnapshot()).toBeNull();
   });
 });

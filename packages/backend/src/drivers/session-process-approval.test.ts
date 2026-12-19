@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createChildApprovalBridge } from "./session-process-approval";
 import type { ApprovalRequest, ApprovalResolution } from "@pace/core";
 import type { SessionProcessMessage } from "./session-process-protocol";
@@ -12,6 +12,8 @@ const request = (id: number): ApprovalRequest => ({
   message: "write_file",
   timeoutMs: 30_000,
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("child approval bridge", () => {
   it("sends a ui_request and resolves it by the correlated id", async () => {
@@ -47,5 +49,15 @@ describe("child approval bridge", () => {
     await promise;
     expect(spy).toHaveBeenCalledOnce();
     expect(spy).toHaveBeenCalledWith({ id: 1, confirmed: true, remember: "session" });
+  });
+
+  it("fails closed on timeout and ignores a late parent response", async () => {
+    vi.useFakeTimers();
+    const bridge = createChildApprovalBridge(() => {});
+    const promise = bridge.requester({ ...request(7), timeoutMs: 25 });
+
+    await vi.advanceTimersByTimeAsync(25);
+    await expect(promise).resolves.toEqual({ id: 7, confirmed: false, remember: "once" });
+    expect(() => bridge.resolveUiResponse({ id: 7, confirmed: true })).not.toThrow();
   });
 });

@@ -26,9 +26,59 @@ export const DANGER_COMMAND_MARKERS: readonly string[] = [
   "reboot",
 ];
 
+/**
+ * Split a combined short flag cluster (`-rf`, `-fr`) into individual tokens so
+ * `rm -r -f` and `rm -fr` cannot slip past the substring markers. Long flags
+ * (`--force`) and non-flag tokens are left intact.
+ */
+function normalizeCommandTokens(command: string): string[] {
+  return command
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .flatMap((token) => {
+      if (!/^-[a-z]{2,}$/.test(token)) return [token];
+      return token.slice(1).split("").map((flag) => `-${flag}`);
+    });
+}
+
 export function isDangerCommand(command: string): boolean {
   const normalized = command.toLowerCase();
-  return DANGER_COMMAND_MARKERS.some((marker) => normalized.includes(marker));
+  if (DANGER_COMMAND_MARKERS.some((marker) => normalized.includes(marker))) {
+    return true;
+  }
+
+  // Whitespace folding catches `rm  -rf`, `sudo\t...` and other variants the
+  // raw substring pass misses.
+  const folded = normalized.replace(/\s+/g, " ").trim();
+  if (DANGER_COMMAND_MARKERS.some((marker) => folded.includes(marker))) {
+    return true;
+  }
+
+  const tokens = normalizeCommandTokens(command);
+  const has = (flag: string) => tokens.includes(flag);
+
+  // `rm -r -f`, `rm -fR`, `rm --recursive --force`: the destructive pair may be
+  // split across tokens or written as long flags.
+  const rmIndex = tokens.findIndex((token) => token === "rm" || token.endsWith("/rm"));
+  if (rmIndex !== -1) {
+    const recursive = has("-r") || has("--recursive");
+    const force = has("-f") || has("--force");
+    if (recursive && force) return true;
+  }
+
+  // `git push origin -f` / `git push -f origin main`: force may come after the
+  // remote, so scan the rest of the command rather than expecting adjacency.
+  for (let index = 0; index < tokens.length - 1; index += 1) {
+    if (tokens[index] === "git" && tokens[index + 1] === "push") {
+      const rest = tokens.slice(index + 2);
+      if (rest.includes("-f") || rest.includes("--force")) return true;
+    }
+  }
+
+  return false;
 }
 
 export type GuardOptions = {

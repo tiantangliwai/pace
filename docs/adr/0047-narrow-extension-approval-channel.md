@@ -20,11 +20,11 @@ Pace 在 `bindExtensions` 时只传 `onError`，没有传 `uiContext`。SDK 因�
 
 对话框要阻塞等待用户回答，单向 event 通道不够。`session-process-protocol.ts` 在既有 `request` / `response` / `event` 之外并列新增两种消息：`ui_request`（子 → 父，携带 `ApprovalRequest`）与 `ui_response`（父 → 子进程，携带 `ApprovalResolution`），两端按 `type` 判别、忽略不认识的类型（沿用协议注释的既有约定）。子进程侧 `createChildApprovalBridge` 用 `id` 关联等待；父进程 driver 收到 `ui_request` 后 emit `approval_requested` Gateway driver event。
 
-Gateway 新增 `resolve_approval` 命令；renderer 的全局 Approval Dialog 在 `approval_requested` 时把请求入队（一次显示一个），用户选"允许一次 / 本会话 / 本项目 / 拒绝"后经 `resolve_approval` 回传。`resolve_approval` 必须进入 `bypassQueue` 集合：它要解除的往往正是占着 session 串行链的 `send_prompt`，排在后面会死锁。
+Gateway 新增 `resolve_approval` 命令；renderer 的全局 Approval Dialog 在 `approval_requested` 时把请求入队（一次显示一个），用户选"允许一次 / 拒绝"后经 `resolve_approval` 回传。`resolve_approval` 必须进入 `bypassQueue` 集合：它要解除的往往正是占着 session 串行链的 `send_prompt`，排在后面会死锁。决议的 `remember` 字段保留 `once` / `session` / `project` 类型供后续策略层使用，但本 ADR 不实现任何按 session/project 缓存与匹配：弹层因此只暴露"允许一次 / 拒绝"，不展示无法兑现的"记住本会话/本项目"按钮。
 
 ### 3. fail-closed，绝不静默放行
 
-没有 host 通道（直连 driver / browser fixture）或等待超时时，`confirm` 返回 `false`、`select` / `input` 返回 `undefined`。权限决策缺失一律按拒绝处理。审批决策的"记住规则"作用域（once / session / project）随 resolution 回传，供后续策略层消费；本 ADR 不实现策略存储与匹配，那属于后续只收紧的 deny 策略。
+没有 host 通道（直连 driver / browser fixture）或等待超时时，`confirm` 返回 `false`、`select` / `input` 返回 `undefined`。权限决策缺失一律按拒绝处理。超时不是文档约定而是两处实际行为：renderer 的 `ApprovalStore` 按 `request.timeoutMs` 自动回传 fail-closed resolution 并清掉弹窗/推进队列；子进程 bridge 同时设置 backstop timer，避免 renderer/父进程失联时扩展永久挂起。两端共用 `failClosedApprovalResolution`（confirm → `confirmed:false`，select/input → `value:null`，均 `remember:"once"`），迟到的 `ui_response` 被忽略。审批决策的"记住规则"作用域（once / session / project）随 resolution 回传，供后续策略层消费；本 ADR 不实现策略存储与匹配，那属于后续只收紧的 deny 策略。
 
 ### 4. 位置遵守 FSD
 

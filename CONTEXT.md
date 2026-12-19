@@ -149,7 +149,7 @@ Pace 中负责创建、启动、切换、管理和观察 Agent Workspace 的产�
 _Avoid_: Flight recorder, passive observer, extension control plane
 
 **Approval**:
-Pace 为 Pi 扩展的 `ui.confirm` / `ui.select` / `ui.input` 提供的窄交互通道，不是通用 `ctx.ui` 桥。它把对话框请求作为 `approval_requested` 事件送到 renderer，由全局 Approval Dialog 呈现，用户选择后经 `resolve_approval` 命令回传；允许一次 / 本会话 / 本项目 / 拒绝四种决策，超时或无通道时 fail-closed（拒绝），不静默放行。TUI 专属方法（custom / setWidget / editor）保持 no-op。它只覆盖扩展主动征询的产品决策，不替代 Pi 自身的工具权限模型。
+Pace 为 Pi 扩展的 `ui.confirm` / `ui.select` / `ui.input` 提供的窄交互通道，不是通用 `ctx.ui` 桥。它把对话框请求作为 `approval_requested` 事件送到 renderer，由全局 Approval Dialog 呈现，用户选择后经 `resolve_approval` 命令回传；只提供允许一次 / 拒绝两种决策（会话/项目级记忆属于后续策略层，ADR-0047 §3 尚未实现，因此不作为按钮展示），超时或无通道时 fail-closed（拒绝），不静默放行。TUI 专属方法（custom / setWidget / editor）保持 no-op。它只覆盖扩展主动征询的产品决策，不替代 Pi 自身的工具权限模型。
 _Avoid_: General ctx.ui bridge, permission DSL, tool sandbox
 
 **Pi Runtime**:
