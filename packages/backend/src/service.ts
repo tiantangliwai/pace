@@ -1,3 +1,4 @@
+import { diag } from "./dev-parallel-diag";
 import { createGitMetadataWatchers } from "./workspace/git-metadata-watcher";
 import { CHAT_PROJECT_ID } from "@pace/core";
 import { createWorkspaceInvalidation } from "./workspace/workspace-invalidation";
@@ -410,39 +411,47 @@ export function createBackendService(options: BackendServiceOptions = {}): Backe
       return disposal;
     },
     async handleRequest(request) {
+      const diagT0 = Date.now();
+      if (["create_session", "send_prompt", "resume_session"].includes(request.method)) {
+        diag("service.req.enter", { id: request.id, method: request.method, params: request.params });
+      }
       try {
         if (closing) throw new Error("Pace backend is closing.");
         await associationsReady;
-        return {
-          id: request.id,
-          result: await dispatchRequest({
-            request,
-            agentDir,
-            sessionCache,
-            gitClient,
-            sessionProjectionStore,
-            sessionChangesReader,
-            projectGitReader,
-            sessionFilesReader,
-            sessionDiagnosticsRunner,
-            workspaceFileSearcher,
-            staticPromptCommands,
-            environmentPreflight,
-            providerAuth,
-            customProviders,
-            mcpServers,
-            piSessionListAll,
-            runtimeGateway,
-            runtimeDriver,
-            modelCatalog,
-            runtimeJournal,
-            terminalManager,
-            invalidation,
-            dataDir,
-            durableSpikeBridge,
-          }),
-        };
+        const result = await dispatchRequest({
+          request,
+          agentDir,
+          sessionCache,
+          gitClient,
+          sessionProjectionStore,
+          sessionChangesReader,
+          projectGitReader,
+          sessionFilesReader,
+          sessionDiagnosticsRunner,
+          workspaceFileSearcher,
+          staticPromptCommands,
+          environmentPreflight,
+          providerAuth,
+          customProviders,
+          mcpServers,
+          piSessionListAll,
+          runtimeGateway,
+          runtimeDriver,
+          modelCatalog,
+          runtimeJournal,
+          terminalManager,
+          invalidation,
+          dataDir,
+          durableSpikeBridge,
+        });
+        if (["create_session", "send_prompt", "resume_session"].includes(request.method)) {
+          diag("service.req.done", { id: request.id, method: request.method, ms: Date.now() - diagT0 });
+        }
+        return { id: request.id, result };
       } catch (error) {
+        if (["create_session", "send_prompt", "resume_session"].includes(request.method)) {
+          diag("service.req.error", { id: request.id, method: request.method, ms: Date.now() - diagT0, error: error instanceof Error ? error.message : String(error) });
+        }
         return {
           id: request.id,
           error: error instanceof Error ? error.message : String(error),
@@ -504,6 +513,10 @@ async function dispatchRequest(input: {
   }
 
   switch (input.request.method) {
+    case "diag_log": {
+      diag("renderer", params as Record<string, unknown>);
+      return null;
+    }
     case "list_sessions": {
       const [summaries, projections] = await Promise.all([
         buildSessionIndexWithCache(input.agentDir, input.sessionCache, input.dataDir),

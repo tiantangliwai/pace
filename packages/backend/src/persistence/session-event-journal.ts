@@ -61,6 +61,8 @@ export type PreparedSessionEventJournalFork = {
 
 export type FileSessionEventJournalOptions = {
   dataDir: string;
+  /** Injectable for tests that need to gate a specific session's write. */
+  writeLine?: (path: string, line: string) => Promise<void>;
 };
 
 function cloneEnvelope(envelope: RuntimeGatewayEventEnvelope): RuntimeGatewayEventEnvelope {
@@ -270,9 +272,15 @@ export function createFileSessionEventJournal(
 ): SessionEventJournal {
   const sessionsDir = join(options.dataDir, "sessions");
   const buffered = new Map<string, RuntimeGatewayEventEnvelope[]>();
-  // Appends are serialized on one chain; a failed write is reported but must
-  // not break the chain or the in-memory buffer.
-  let pendingWrites: Promise<void> = Promise.resolve();
+  // Appends are serialized per session: each session writes its own jsonl, so
+  // a long-running Session's stream must not hold up another Session's read.
+  // A single global chain made get_runtime_snapshot/resume (which await read)
+  // queue behind every other root's writes — the residual "starting runtime"
+  // / "Sending message…" stall across parallel sessions. A failed write is
+  // reported but must not break the chain or the in-memory buffer.
+  const pendingWrites = new Map<string, Promise<void>>();
+  const writeChainFor = (piSessionId: string) =>
+    pendingWrites.get(piSessionId) ?? Promise.resolve();
 
   const bufferFor = (piSessionId: string) => {
     const session = buffered.get(piSessionId) ?? [];
@@ -283,17 +291,19 @@ export function createFileSessionEventJournal(
   };
 
   return {
-    flush: () => pendingWrites,
+    flush: () => Promise.all([...pendingWrites.values()]).then(() => {}),
     append(envelope) {
       bufferFor(envelope.piSessionId).push(cloneEnvelope(envelope));
 
       const line = `${JSON.stringify(envelope)}\n`;
-      const path = join(sessionsDir, journalFileName(envelope.piSessionId));
+      const piSessionId = envelope.piSessionId;
+      const path = join(sessionsDir, journalFileName(piSessionId));
 
-      pendingWrites = pendingWrites
+      const next = writeChainFor(piSessionId)
         .then(async () => {
           await mkdir(sessionsDir, { recursive: true });
-          await appendFile(path, line, "utf8");
+          if (options.writeLine) await options.writeLine(path, line);
+          else await appendFile(path, line, "utf8");
         })
         .catch((error) => {
           console.error(
@@ -301,10 +311,16 @@ export function createFileSessionEventJournal(
             error,
           );
         });
+      pendingWrites.set(piSessionId, next);
+      // A resolved chain has no further value; drop it so flush/read do not
+      // accumulate one settled promise per historical session forever.
+      void next.then(() => {
+        if (pendingWrites.get(piSessionId) === next) pendingWrites.delete(piSessionId);
+      });
     },
 
     async read(piSessionId) {
-      await pendingWrites;
+      await writeChainFor(piSessionId);
 
       const session = buffered.get(piSessionId);
 

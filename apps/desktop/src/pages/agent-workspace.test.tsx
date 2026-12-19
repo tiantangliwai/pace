@@ -3134,18 +3134,16 @@ describe("AgentWorkspaceSessionsPage", () => {
     const inner = createInMemoryPiRuntimeBridge({
       now: () => "2026-06-26T08:10:00.000Z",
     });
-    let agentListener:
-      | ((entry: { seq: number; timestamp: string; event: Record<string, unknown> }) => void)
-      | undefined;
+    let agentListener: ((entry: AgentRuntimeEventEntry) => void) | undefined;
     let agentSeq = 0;
     const bridge = {
       ...inner,
       subscribeToAgentEvents: (
         piSessionId: string,
-        listener: (entry: { seq: number; timestamp: string; event: Record<string, unknown> }) => void,
+        listener: (entry: AgentRuntimeEventEntry) => void,
       ) => {
         agentListener = listener;
-        return inner.subscribeToAgentEvents(piSessionId, listener as Parameters<typeof inner.subscribeToAgentEvents>[1]);
+        return inner.subscribeToAgentEvents?.(piSessionId, listener) ?? (() => {});
       },
     };
     const agent = (event: Record<string, unknown>, timestamp: string) => {

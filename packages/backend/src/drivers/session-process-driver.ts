@@ -1,3 +1,4 @@
+import { diag } from "../dev-parallel-diag";
 import { fork } from "node:child_process";
 import { statSync } from "node:fs";
 import type { RuntimeGatewaySnapshot } from "@pace/core";
@@ -151,6 +152,7 @@ export function createSessionProcessDriver(options: SessionProcessDriverOptions)
   const launch = (input: CreateRuntimeSessionInput, initialize: (child: SessionProcess) => Promise<RuntimeGatewaySnapshot>) => {
     if (closing) throw new Error("Pi runtime driver is closing.");
     if (roots.has(input.sessionId)) throw new Error("Session already has a running process.");
+    diag("driver.launch.spawn", { sessionId: input.sessionId, cwd: input.cwd });
     const child = startProcess(options, input.cwd, emit, error => {
       forget(root, input.sessionId);
       if (!root.snapshot) return;
@@ -167,7 +169,9 @@ export function createSessionProcessDriver(options: SessionProcessDriverOptions)
       });
     });
     const expectedPiId = "piSessionId" in input && typeof input.piSessionId === "string" ? input.piSessionId : undefined;
+    diag("driver.launch.initStart", { sessionId: input.sessionId });
     const root: Root = { process: child, piSessionId: expectedPiId, initialized: initialize(child).then(snapshot => {
+      diag("driver.launch.initDone", { sessionId: input.sessionId, piSessionId: snapshot.piSessionId });
       if (expectedPiId && snapshot.piSessionId !== expectedPiId) throw new Error("Pi session file does not match the requested Session.");
       root.piSessionId = snapshot.piSessionId;
       root.snapshot = snapshot;

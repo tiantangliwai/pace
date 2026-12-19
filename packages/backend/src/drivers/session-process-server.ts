@@ -1,3 +1,4 @@
+import { diag } from "../dev-parallel-diag";
 import type { PiRuntimeDriver } from "../gateway/runtime-gateway";
 import type { SessionProcessMessage } from "./session-process-protocol";
 import type { ChildApprovalBridge } from "./session-process-approval";
@@ -42,9 +43,11 @@ export function serveSessionProcess(driver: PiRuntimeDriver, approval?: ChildApp
         if (started) throw new Error("A Session process can own only one root.");
         started = true;
       }
+      if (["createSession", "resumeSession", "forkSession"].includes(method)) diag("worker.cmd.start", { method, pid: process.pid });
       const handler = driver[method];
       if (!handler) throw new Error(`Unsupported Session command: ${method}`);
       const result: unknown = await Reflect.apply(handler, driver, args);
+      if (["createSession", "resumeSession", "forkSession"].includes(method)) diag("worker.cmd.done", { method, pid: process.pid });
       send({ type: "response", id, result });
     } catch (error) {
       send({ type: "response", id, error: error instanceof Error ? error.message : String(error) });

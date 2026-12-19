@@ -1,3 +1,4 @@
+import { diag } from "../dev-parallel-diag";
 import { homedir } from "node:os";
 import { access } from "node:fs/promises";
 import type {
@@ -350,6 +351,9 @@ export function createRuntimeGatewayService(
     advanceSequence(events) { nextEvent.advanceTo(events.reduce((seq, event) => Math.max(seq, event.seq), 0)); },
     flush: () => projectionWrites.flush(),
     async handleRequest(request) {
+      const diagT0 = Date.now();
+      const diagMethods = ["create_session", "send_prompt", "resume_session", "get_runtime_snapshot"];
+      if (diagMethods.includes(request.method)) diag("gw.req.enter", { id: request.id, method: request.method });
       const params = paramsRecord(request.params);
       const piSessionId = typeof params.piSessionId === "string" ? params.piSessionId : undefined;
       let key: string | undefined;
@@ -406,8 +410,11 @@ export function createRuntimeGatewayService(
             }).catch(() => {});
           }
         }
+        if (diagMethods.includes(request.method)) diag("gw.req.beforeDispatch", { id: request.id, method: request.method, key, waitedMs: Date.now() - diagT0, hadPrevious: Boolean(previous), hadPreparation: Boolean(preparation) });
         await Promise.all([previous, pendingClose, preparation]);
+        if (diagMethods.includes(request.method)) diag("gw.req.dispatch.start", { id: request.id, method: request.method, ms: Date.now() - diagT0 });
         const result = await dispatch(request);
+        if (diagMethods.includes(request.method)) diag("gw.req.dispatch.done", { id: request.id, method: request.method, ms: Date.now() - diagT0 });
         if (!bypassQueue) {
           // Acknowledge once this request's own Session writes are durable.
           // Do not wait on other roots' chains — they are independent sessions
@@ -464,6 +471,7 @@ async function dispatchRuntimeGatewayRequest(input: {
       return { cwd };
     }
     case "create_session": {
+      diag("gw.createSession.start", { sessionId: params.sessionId });
       const selection = params.modelSelection === undefined ? undefined : paramsRecord(params.modelSelection);
       const snapshot = await input.driver.createSession({
         sessionId: requiredString(params.sessionId, "sessionId"),
@@ -478,12 +486,14 @@ async function dispatchRuntimeGatewayRequest(input: {
         } } : {}),
       });
 
+      diag("gw.createSession.driverDone", { sessionId: params.sessionId, piSessionId: snapshot.piSessionId });
       input.rememberSession(snapshot);
       await saveSnapshotProjection({
         store: input.projections,
         snapshot,
         patch: { lastUserMessageAt: snapshot.updatedAt },
       });
+      diag("gw.createSession.projectionDone", { sessionId: params.sessionId });
 
       return snapshot;
     }
