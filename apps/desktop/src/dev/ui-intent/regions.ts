@@ -90,6 +90,10 @@ export const uiRegions: UiRegion[] = [
     match: { components: ["SessionChangesPanel", "SessionSurfaceContent", "SessionBrowserPanel", "BrowserSurface", "SessionTerminalPanel", "TerminalView", "SessionDiffViewer", "SessionFilesPanel", "SessionFileViewer"] },
   },
   {
+    term: "Diagnostics",
+    match: { components: ["SessionDiagnosticsList"], testIds: ["session-diagnostics"] },
+  },
+  {
     term: "Session Draft",
     match: { components: ["SessionDraftComposer"] },
   },

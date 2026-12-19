@@ -1,7 +1,11 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionDirectoryListing, SessionFileContent } from "@pace/core";
+import type {
+  SessionDiagnostics,
+  SessionDirectoryListing,
+  SessionFileContent,
+} from "@pace/core";
 import { SessionFilesPanel } from "./session-files-panel";
 
 const listSessionDirectory = vi.fn<
@@ -516,5 +520,46 @@ describe("SessionFilesPanel", () => {
 
     const viewer = await screen.findByTestId("session-file-viewer");
     expect(viewer).not.toHaveAttribute("data-line");
+  });
+
+  it("runs diagnostics from the bar and opens a diagnostic's file", async () => {
+    const user = userEvent.setup();
+    scriptListings({ "": rootListing });
+    readSessionFile.mockResolvedValue(fileContent("README.md"));
+    const run = vi.fn(async () => {});
+    const report: SessionDiagnostics = {
+      sessionId: "session-1",
+      checkoutRoot: "/repo",
+      generatedAt: "2026-12-19T10:00:00.000Z",
+      checks: [],
+      diagnostics: [
+        {
+          source: "lint",
+          severity: "warning",
+          file: "README.md",
+          line: 3,
+          column: 1,
+          message: "trailing whitespace",
+          code: "no-trailing-spaces",
+        },
+      ],
+      truncated: false,
+    };
+
+    render(
+      <SessionFilesPanel
+        diagnostics={{ error: null, report, running: false, run }}
+        sessionId="session-1"
+      />,
+    );
+
+    expect(screen.getByTestId("files-diagnostics-count")).toHaveTextContent("0E · 1W");
+    await user.click(screen.getByRole("button", { name: "Run diagnostics" }));
+    expect(run).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByTestId("session-diagnostics-row"));
+    const viewer = await screen.findByTestId("session-file-viewer");
+    expect(viewer).toHaveAttribute("data-path", "README.md");
+    expect(viewer).toHaveAttribute("data-line", "3");
   });
 });

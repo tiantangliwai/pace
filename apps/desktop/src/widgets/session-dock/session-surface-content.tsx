@@ -4,6 +4,7 @@ import {
 } from "@/entities/session/session-change-link";
 import { type SessionProjection } from "@/entities/session/session-projection";
 import { type SessionChangesView } from "@/entities/session/use-session-changes";
+import { type SessionDiagnosticsView } from "@/entities/session/use-session-diagnostics";
 import type { TerminalInstanceInfo } from "@/entities/terminal/terminal-client";
 import { type SessionSurfaceId } from "@/shared/ui/session-dock/surface-registry";
 import { SessionBrowserPanel } from "./session-browser-panel";
@@ -18,6 +19,7 @@ export function SessionSurfaceContent({
   changeTarget,
   fileTarget,
   sessionChanges,
+  sessionDiagnostics,
   docked = false,
   onTerminalInstancesChange,
   onBrowserInstancesChange,
@@ -27,6 +29,7 @@ export function SessionSurfaceContent({
   changeTarget?: SessionChangeTarget | null;
   fileTarget?: SessionFileTarget | null;
   sessionChanges: SessionChangesView;
+  sessionDiagnostics: SessionDiagnosticsView;
   /** Whether the surface can host a native browser view. */
   docked?: boolean;
   onTerminalInstancesChange?: (instances: TerminalInstanceInfo[]) => void;
@@ -43,6 +46,7 @@ export function SessionSurfaceContent({
         sessionId={projection?.id ?? null}
         stale={projection?.stale ?? false}
         onRefresh={sessionChanges.refresh}
+        diagnostics={sessionDiagnostics}
       />
     );
   }
@@ -53,7 +57,13 @@ export function SessionSurfaceContent({
       return null;
     }
 
-    return <SessionFilesPanel sessionId={projection.id} target={fileTarget} />;
+    return (
+      <SessionFilesPanel
+        diagnostics={sessionDiagnostics}
+        sessionId={projection.id}
+        target={fileTarget}
+      />
+    );
   }
 
   if (surfaceId === "terminal") {

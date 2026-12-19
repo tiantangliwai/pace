@@ -13,6 +13,11 @@ import {
 } from "react";
 import type { SessionChangedFile, SessionChanges } from "@pace/core";
 import { type SessionChangeTarget } from "@/entities/session/session-change-link";
+import {
+  SessionDiagnosticsList,
+  sessionDiagnosticCounts,
+} from "@/entities/session/session-diagnostics-list";
+import type { SessionDiagnosticsView } from "@/entities/session/use-session-diagnostics";
 import { SessionSurfaceBar } from "@/shared/ui/session-dock/surface-bar";
 import { FileDiff, RefreshCw } from "@/shared/ui/icons";
 
@@ -25,6 +30,7 @@ type SessionChangesPanelProps = {
   error: string | null;
   loading: boolean;
   onRefresh: () => void;
+  diagnostics?: Pick<SessionDiagnosticsView, "report" | "error" | "running" | "run">;
 };
 
 const SessionDiffViewer = lazy(
@@ -94,6 +100,7 @@ export function SessionChangesPanel({
   error,
   loading,
   onRefresh,
+  diagnostics,
 }: SessionChangesPanelProps) {
   // Fold state is the set of *closed* paths: a file the reviewer has not
   // touched is open, so a fresh read (new files included) needs no
@@ -153,6 +160,7 @@ export function SessionChangesPanel({
   }, []);
 
   const status = sessionChangesStatus({ changes, error, loading });
+  const diagnosticTotals = sessionDiagnosticCounts(diagnostics?.report ?? null);
   const hasReview =
     Boolean(sessionId) &&
     !error &&
@@ -184,6 +192,14 @@ export function SessionChangesPanel({
                   />
                 </>
               ) : null}
+              <Button
+                className="pigui-pressable"
+                isDisabled={!sessionId || diagnostics?.running}
+                label={diagnostics?.running ? "Running diagnostics…" : "Run diagnostics"}
+                size="sm"
+                variant="ghost"
+                onClick={() => void diagnostics?.run()}
+              />
               <IconButton
                 className="pigui-pressable"
                 icon={<RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />}
@@ -200,6 +216,11 @@ export function SessionChangesPanel({
           {status ? (
             <p className="min-w-0 truncate text-xs text-muted">{status}</p>
           ) : null}
+          {diagnosticTotals.total > 0 ? (
+            <p className="shrink-0 text-xs text-muted" data-testid="changes-diagnostics-count">
+              {diagnosticTotals.errors}E · {diagnosticTotals.warnings}W
+            </p>
+          ) : null}
         </SessionSurfaceBar>
       ) : null}
 
@@ -211,6 +232,13 @@ export function SessionChangesPanel({
             Runtime state is stale. This diff is fresh, but the Session status may be outdated.
           </p>
         ) : null}
+
+        <SessionDiagnosticsList
+          error={diagnostics?.error ?? null}
+          report={diagnostics?.report ?? null}
+          running={diagnostics?.running ?? false}
+          onOpenFile={(path) => navigateTo(path)}
+        />
 
         {!sessionId ? (
           <EmptyState

@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import type { SessionChanges } from "@pace/core";
+import type { SessionChanges, SessionDiagnostics } from "@pace/core";
 import {
   applySessionProjectionEvent,
   createSessionProjection,
@@ -403,5 +403,45 @@ describe("Session changes action surface", () => {
     expect(
       screen.getByText("Review is bounded. 3 additional files were omitted."),
     ).toBeInTheDocument();
+  });
+
+  it("runs diagnostics from the bar and shows the result beside the diff", async () => {
+    const user = userEvent.setup();
+    const run = vi.fn(async () => {});
+    const report: SessionDiagnostics = {
+      sessionId: "session-changes",
+      checkoutRoot: "/work/Pace",
+      generatedAt: "2026-12-19T10:00:00.000Z",
+      checks: [],
+      diagnostics: [
+        {
+          source: "typecheck",
+          severity: "error",
+          file: "src/app.ts",
+          line: 12,
+          column: 3,
+          message: "bad type",
+          code: "TS2322",
+        },
+      ],
+      truncated: false,
+    };
+
+    render(
+      <SessionChangesPanel
+        changes={changes()}
+        diagnostics={{ error: null, report, running: false, run }}
+        error={null}
+        loading={false}
+        sessionId="session-changes"
+        stale={false}
+        onRefresh={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId("changes-diagnostics-count")).toHaveTextContent("1E · 0W");
+    expect(screen.getAllByTestId("session-diagnostics-row")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Run diagnostics" }));
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

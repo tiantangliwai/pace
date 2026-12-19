@@ -60,6 +60,11 @@ import {
   createNodeSessionFilesReader,
   type SessionFilesReader,
 } from "./workspace/session-files";
+import {
+  collectSessionDiagnostics,
+  defaultSessionDiagnosticsRunner,
+  type SessionDiagnosticsRunner,
+} from "./workspace/session-diagnostics";
 import { resolveStaticPromptCommands } from "./workspace/prompt-commands";
 import type { ResolveStaticPromptCommandsInput } from "./workspace/prompt-commands";
 import {
@@ -148,6 +153,7 @@ export type BackendServiceOptions = {
   sessionChangesReader?: SessionChangesReader;
   projectGitReader?: ProjectGitReader;
   sessionFilesReader?: SessionFilesReader;
+  sessionDiagnosticsRunner?: SessionDiagnosticsRunner;
   workspaceFileSearcher?: WorkspaceFileSearcher;
   staticPromptCommands?: StaticPromptCommandsResolver;
   piSessionListAll?: () => Promise<PiSessionListItem[]>;
@@ -230,6 +236,8 @@ export function createBackendService(options: BackendServiceOptions = {}): Backe
   const projectGitReader = options.projectGitReader ?? createNodeProjectGitReader();
   const sessionFilesReader =
     options.sessionFilesReader ?? createNodeSessionFilesReader();
+  const sessionDiagnosticsRunner =
+    options.sessionDiagnosticsRunner ?? defaultSessionDiagnosticsRunner;
   const workspaceFileSearcher =
     options.workspaceFileSearcher ?? createWorkspaceFileSearcher();
   const staticPromptCommands =
@@ -416,6 +424,7 @@ export function createBackendService(options: BackendServiceOptions = {}): Backe
             sessionChangesReader,
             projectGitReader,
             sessionFilesReader,
+            sessionDiagnosticsRunner,
             workspaceFileSearcher,
             staticPromptCommands,
             environmentPreflight,
@@ -460,6 +469,7 @@ async function dispatchRequest(input: {
   sessionChangesReader: SessionChangesReader;
   projectGitReader: ProjectGitReader;
   sessionFilesReader: SessionFilesReader;
+  sessionDiagnosticsRunner: SessionDiagnosticsRunner;
   workspaceFileSearcher: WorkspaceFileSearcher;
   staticPromptCommands: StaticPromptCommandsResolver;
   environmentPreflight: EnvironmentPreflightReader;
@@ -521,6 +531,18 @@ async function dispatchRequest(input: {
         store: input.sessionProjectionStore,
         reader: input.sessionChangesReader,
       });
+    case "run_session_diagnostics": {
+      const sessionId = requiredString(params.sessionId, "sessionId");
+      const roots = await resolveSessionCheckoutRoots({
+        sessionId,
+        store: input.sessionProjectionStore,
+      });
+      return collectSessionDiagnostics({
+        sessionId,
+        checkoutRoot: roots.checkoutRoot,
+        runner: input.sessionDiagnosticsRunner,
+      });
+    }
     case "checkout_session_branch": {
       const result = await checkoutSessionBranch({
         sessionId: requiredString(params.sessionId, "sessionId"),

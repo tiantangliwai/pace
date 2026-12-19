@@ -67,6 +67,7 @@ import {
   useSessionChanges,
   type SessionChangesView,
 } from "@/entities/session/use-session-changes";
+import { useSessionDiagnostics } from "@/entities/session/use-session-diagnostics";
 import {
   findSessionChangeTarget,
   findSessionFileTarget,
@@ -483,6 +484,9 @@ export function AgentWorkspaceSessionsPage() {
       !showDraft &&
       !isChatProjectId(projectId),
   });
+  const sessionDiagnostics = useSessionDiagnostics({
+    sessionId: selectedSessionProjection?.id ?? null,
+  });
 
   // Resolve only after the click's fresh read. The initial composer read may
   // predate this run's edits; matching it would silently miss newly changed files.
@@ -730,6 +734,7 @@ export function AgentWorkspaceSessionsPage() {
                 changeTarget={changeTarget}
                 fileTarget={fileTarget}
                 sessionChanges={sessionChanges}
+                sessionDiagnostics={sessionDiagnostics}
                 surfaceId={activeSurfaceId}
                 projection={selectedSessionProjection}
                 onTerminalInstancesChange={handleTerminalInstancesChange}

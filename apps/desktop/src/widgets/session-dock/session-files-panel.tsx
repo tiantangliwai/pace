@@ -13,6 +13,11 @@ import {
 } from "react";
 import type { SessionFileTarget } from "@/entities/session/session-change-link";
 import {
+  SessionDiagnosticsList,
+  sessionDiagnosticCounts,
+} from "@/entities/session/session-diagnostics-list";
+import type { SessionDiagnosticsView } from "@/entities/session/use-session-diagnostics";
+import {
   listSessionDirectory,
   readSessionFile,
   type SessionDirectoryEntry,
@@ -83,13 +88,14 @@ type Props = {
    * object, so the same path re-opens on repeat clicks.
    */
   target?: SessionFileTarget | null;
+  diagnostics?: Pick<SessionDiagnosticsView, "report" | "error" | "running" | "run">;
 };
 
 export function SessionFilesPanel(props: Props) {
   return <FilesSessionContent key={props.sessionId} {...props} />;
 }
 
-function FilesSessionContent({ sessionId, target }: Props) {
+function FilesSessionContent({ sessionId, target, diagnostics }: Props) {
   const [rootName, setRootName] = useState<string | null>(null);
   const [rootError, setRootError] = useState<string | null>(null);
   const [directories, setDirectories] = useState<Map<string, DirectoryState>>(
@@ -214,6 +220,7 @@ function FilesSessionContent({ sessionId, target }: Props) {
   }, [target, sessionId, openFile]);
 
   const selectedPath = preview?.path ?? null;
+  const diagnosticTotals = sessionDiagnosticCounts(diagnostics?.report ?? null);
 
   const treeItems = useMemo(() => {
     const toItems = (path: string): TreeListItemData[] => {
@@ -295,16 +302,26 @@ function FilesSessionContent({ sessionId, target }: Props) {
     <section aria-label="Session files" className="flex h-full min-h-0 flex-col">
       <SessionSurfaceBar
         actions={
-          <IconButton
-            className="pigui-pressable"
-            icon={<RefreshCw className={`size-4 ${rootLoading ? "animate-spin" : ""}`} />}
-            isDisabled={rootLoading}
-            label="Refresh Session files"
-            size="sm"
-            tooltip="Refresh files"
-            variant="ghost"
-            onClick={refresh}
-          />
+          <>
+            <Button
+              className="pigui-pressable"
+              isDisabled={diagnostics?.running}
+              label={diagnostics?.running ? "Running diagnostics…" : "Run diagnostics"}
+              size="sm"
+              variant="ghost"
+              onClick={() => void diagnostics?.run()}
+            />
+            <IconButton
+              className="pigui-pressable"
+              icon={<RefreshCw className={`size-4 ${rootLoading ? "animate-spin" : ""}`} />}
+              isDisabled={rootLoading}
+              label="Refresh Session files"
+              size="sm"
+              tooltip="Refresh files"
+              variant="ghost"
+              onClick={refresh}
+            />
+          </>
         }
       >
         <p
@@ -313,7 +330,19 @@ function FilesSessionContent({ sessionId, target }: Props) {
         >
           {selectedPath ?? rootName ?? ""}
         </p>
+        {diagnosticTotals.total > 0 ? (
+          <p className="shrink-0 text-xs text-muted" data-testid="files-diagnostics-count">
+            {diagnosticTotals.errors}E · {diagnosticTotals.warnings}W
+          </p>
+        ) : null}
       </SessionSurfaceBar>
+
+      <SessionDiagnosticsList
+        error={diagnostics?.error ?? null}
+        report={diagnostics?.report ?? null}
+        running={diagnostics?.running ?? false}
+        onOpenFile={(path, line) => void openFile(path, line)}
+      />
 
       {rootLoading && rootName === null && !rootError ? (
         <div className="mt-3 grid gap-2 px-2" role="status" aria-label="Loading Session files">

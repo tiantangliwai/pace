@@ -75,6 +75,14 @@ export type {
 } from "./session-changes";
 
 export type {
+  SessionDiagnostic,
+  SessionDiagnosticCheck,
+  SessionDiagnosticSeverity,
+  SessionDiagnosticSource,
+  SessionDiagnostics,
+} from "./session-diagnostics";
+
+export type {
   SessionDirectoryEntry,
   SessionDirectoryEntryKind,
   SessionDirectoryListing,
