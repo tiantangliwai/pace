@@ -36,6 +36,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
@@ -49,9 +50,17 @@ import {
   addProjectToRegistry,
   renameProjectInRegistry,
   removeProjectFromRegistry,
+  subscribeProjectRegistry,
   type ProjectRegistryEntry,
 } from "@/entities/project/project-registry";
-import { useVisibleProjectRegistry } from "@/entities/project/visible-registry";
+import { getVisibleProjectRegistry, useVisibleProjectRegistry } from "@/entities/project/visible-registry";
+import {
+  applySidebarProjectOrder,
+  moveSidebarProject,
+  readSidebarProjectOrder,
+  subscribeSidebarProjectOrder,
+  writeSidebarProjectOrder,
+} from "./project-sidebar-order";
 import {
   hasFollowUpDraft,
   subscribeFollowUpDrafts,
@@ -384,6 +393,7 @@ function SidebarSessionGroupBody({
   hasUnsentFollowUp,
   trailingActions,
   missingDirectoryPath,
+  projectDrag,
 }: {
   rowTestId: string;
   expanded: boolean;
@@ -405,12 +415,42 @@ function SidebarSessionGroupBody({
   trailingActions: ReactNode;
   /** Set when the group's project root no longer exists on disk. */
   missingDirectoryPath?: string;
+  projectDrag?: {
+    dropTarget?: "before" | "after";
+    onDragStart: (event: ReactDragEvent) => void;
+    onDragEnd: () => void;
+    onDragOver: (event: ReactDragEvent, header: HTMLElement) => void;
+    onDragLeave: (event: ReactDragEvent) => void;
+    onDrop: (event: ReactDragEvent, header: HTMLElement) => void;
+  };
 }) {
   const headerRef = useRef<HTMLButtonElement>(null);
+  const isProjectDraggable = !!projectDrag;
+
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header || !isProjectDraggable) return;
+    header.draggable = true;
+    return () => { header.draggable = false; };
+  }, [isProjectDraggable]);
 
   return (
     <div
       className="pigui-sidenav-row-with-actions"
+      data-project-drop-target={projectDrag?.dropTarget}
+      onDragStart={projectDrag ? (event) => {
+        if (event.target === headerRef.current) projectDrag.onDragStart(event);
+      } : undefined}
+      onDragEnd={projectDrag?.onDragEnd}
+      onDragOver={projectDrag ? (event) => {
+        if (headerRef.current?.contains(event.target as Node)) projectDrag.onDragOver(event, headerRef.current);
+      } : undefined}
+      onDragLeave={projectDrag ? (event) => {
+        if (!headerRef.current?.contains(event.relatedTarget as Node | null)) projectDrag.onDragLeave(event);
+      } : undefined}
+      onDrop={projectDrag ? (event) => {
+        if (headerRef.current?.contains(event.target as Node)) projectDrag.onDrop(event, headerRef.current);
+      } : undefined}
       data-directory-missing={missingDirectoryPath ? "true" : undefined}
       data-testid={rowTestId}
     >
@@ -563,11 +603,17 @@ function ProjectActionsMenu({
   onRenameProject,
   onRevealProject,
   onRemoveProject,
+  onMoveProject,
+  canMoveUp,
+  canMoveDown,
 }: {
   project: ProjectRegistryEntry;
   onRenameProject: (projectId: string) => void;
   onRevealProject: (projectId: string) => void;
   onRemoveProject: (projectId: string) => void;
+  onMoveProject: (direction: "up" | "down") => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
 }) {
   return (
     <MoreMenu
@@ -575,6 +621,9 @@ function ProjectActionsMenu({
       label={`Project actions for ${project.displayName}`}
       size="sm"
       items={[
+        { label: "Move Project Up", isDisabled: !canMoveUp, onClick: () => onMoveProject("up") },
+        { label: "Move Project Down", isDisabled: !canMoveDown, onClick: () => onMoveProject("down") },
+        { type: "divider" },
         {
           label: "Rename Project",
           icon: <Pencil aria-hidden="true" />,
@@ -868,6 +917,40 @@ function ProjectNavigation({
   const { expanded: sectionExpanded, contentId, toggle } = useSidebarSectionExpansion("projects");
   const [followUpDraftVersion, setFollowUpDraftVersion] = useState(0);
   const projectDirectories = useProjectDirectoryExistence(projects);
+  const [savedOrder, setSavedOrder] = useState(readSidebarProjectOrder);
+  const [dropTarget, setDropTarget] = useState<{ id: string; edge: "before" | "after" } | null>(null);
+  const draggingId = useRef<string | null>(null);
+  const orderedProjects = applySidebarProjectOrder(projects, savedOrder);
+
+  useEffect(() => subscribeSidebarProjectOrder(() => setSavedOrder(readSidebarProjectOrder())), []);
+
+  useEffect(() => {
+    const reconcile = () => {
+      const order = readSidebarProjectOrder();
+      const visibleIds = new Set(getVisibleProjectRegistry().map((project) => project.id));
+      const retained = order.filter((id) => visibleIds.has(id));
+      if (retained.length === order.length) return;
+      try {
+        writeSidebarProjectOrder(retained);
+      } catch {
+        // The current order remains usable even if obsolete IDs cannot be removed.
+      }
+    };
+    reconcile();
+    return subscribeProjectRegistry(reconcile);
+  }, []);
+
+  const moveProject = (fromId: string, targetId: string, edge: "before" | "after") => {
+    // Re-read the order when committing, so changes in another window are not lost.
+    const ids = applySidebarProjectOrder(projects, readSidebarProjectOrder()).map((project) => project.id);
+    const next = moveSidebarProject(ids, fromId, targetId, edge);
+    if (next.every((id, index) => id === ids[index])) return;
+    try {
+      writeSidebarProjectOrder(next);
+    } catch {
+      window.alert("Pace could not save the Project order.");
+    }
+  };
 
   useEffect(
     () =>
@@ -887,7 +970,7 @@ function ProjectNavigation({
         actions={<AddProjectButton onAddProject={onAddProject} />}
       />
       <VStack id={contentId} gap={0.5}>
-        {sectionExpanded ? projects.map((project) => {
+        {sectionExpanded ? orderedProjects.map((project, index) => {
           const projectSessions = sessions.filter(
             (session) => session.projection.projectId === project.id,
           );
@@ -921,6 +1004,40 @@ function ProjectNavigation({
               missingDirectoryPath={
                 projectDirectories[project.path] === false ? project.path : undefined
               }
+              projectDrag={{
+                dropTarget: dropTarget?.id === project.id ? dropTarget.edge : undefined,
+                onDragStart: (event) => {
+                  draggingId.current = project.id;
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", project.id);
+                },
+                onDragEnd: () => {
+                  draggingId.current = null;
+                  setDropTarget(null);
+                },
+                onDragOver: (event, header) => {
+                  if (!draggingId.current || draggingId.current === project.id) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                  const rect = header.getBoundingClientRect();
+                  const edge = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+                  setDropTarget((current) => current?.id === project.id && current.edge === edge
+                    ? current : { id: project.id, edge });
+                },
+                onDragLeave: () => {
+                  setDropTarget((current) => current?.id === project.id ? null : current);
+                },
+                onDrop: (event, header) => {
+                  const fromId = draggingId.current;
+                  if (!fromId) return;
+                  event.preventDefault();
+                  const rect = header.getBoundingClientRect();
+                  const edge = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+                  draggingId.current = null;
+                  setDropTarget(null);
+                  moveProject(fromId, project.id, edge);
+                },
+              }}
               trailingActions={
                 <>
                   <IconButton
@@ -935,6 +1052,12 @@ function ProjectNavigation({
                     onRenameProject={onRenameProject}
                     onRevealProject={onRevealProject}
                     onRemoveProject={onRemoveProject}
+                    canMoveUp={index > 0}
+                    canMoveDown={index < orderedProjects.length - 1}
+                    onMoveProject={(direction) => {
+                      const target = orderedProjects[index + (direction === "up" ? -1 : 1)];
+                      if (target) moveProject(project.id, target.id, direction === "up" ? "before" : "after");
+                    }}
                   />
                 </>
               }

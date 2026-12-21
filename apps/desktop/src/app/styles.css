@@ -273,6 +273,28 @@ body {
   position: relative;
 }
 
+.pigui-sidenav-row-with-actions > div > .astryx-side-nav-item[draggable="true"] {
+  cursor: grab;
+}
+
+.pigui-sidenav-row-with-actions[data-project-drop-target]::after {
+  position: absolute;
+  inset-inline: var(--spacing-2);
+  block-size: var(--spacing-0-5);
+  background: var(--primary);
+  border-radius: var(--radius-full);
+  content: "";
+  pointer-events: none;
+}
+
+.pigui-sidenav-row-with-actions[data-project-drop-target="before"]::after {
+  inset-block-start: 0;
+}
+
+.pigui-sidenav-row-with-actions[data-project-drop-target="after"]::after {
+  inset-block-start: calc(var(--pigui-sidebar-row-height) - var(--spacing-0-5));
+}
+
 .pigui-sidenav-row-actions {
   position: absolute;
   inset-block-start: 0;

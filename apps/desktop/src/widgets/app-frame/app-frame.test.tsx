@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppFrame } from "@/widgets/app-frame";
 import { defaultSidebarProjectSessionProjections } from "@/dev/fixtures/agent-workspace";
 import type { SessionProjection } from "@/entities/session/session-projection";
-import { addProjectToRegistry, getProjectRegistry } from "@/entities/project/project-registry";
+import { addProjectToRegistry, getProjectRegistry, removeProjectFromRegistry } from "@/entities/project/project-registry";
 import { saveFollowUpDraft } from "@/entities/session/follow-up-drafts";
 import { getSessionDraft, saveSessionDraft } from "@/entities/session/session-drafts";
 import { resetUpdateStatusStore } from "@/entities/update/use-update-status";
@@ -827,6 +827,93 @@ describe("AppFrame", () => {
     );
   });
 
+  it("reorders projects by dragging their headers and restores the order without changing the registry", async () => {
+    addProjectToRegistry(pigProjectPath, { now: () => "2026-06-30T08:00:00.000Z" });
+    addProjectToRegistry("/Users/void/Documents/study", { now: () => "2026-06-30T09:00:00.000Z" });
+    addProjectToRegistry("/Users/void/Documents/third", { now: () => "2026-06-30T10:00:00.000Z" });
+    const firstRender = renderAppFrame("/", { seedProjects: false });
+    const group = await screen.findByTestId("sidebar-projects");
+    const labels = () => within(group).getAllByTestId("project-row-with-actions")
+      .map((row) => projectHeaderLabel(within(row).getAllByRole("button").find((button) => button.hasAttribute("aria-expanded"))!));
+    const pig = getProjectHeaderButton(group, "Pig");
+    const third = getProjectHeaderButton(group, "third");
+    vi.spyOn(third, "getBoundingClientRect").mockReturnValue({ top: 0, height: 20 } as DOMRect);
+    const transfer = { effectAllowed: "", dropEffect: "", setData: vi.fn() };
+    const drag = (element: HTMLElement, type: string, y = 0) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY: y });
+      Object.defineProperty(event, "dataTransfer", { value: transfer });
+      fireEvent(element, event);
+    };
+
+    expect(labels()).toEqual(["third", "study", "Pig"]);
+    const session = getSessionRow(getProjectSessionsGroup(group, "Pig"), "Agent Workspace shell");
+    drag(session, "dragstart");
+    drag(third, "drop", 2);
+    expect(transfer.setData).not.toHaveBeenCalled();
+    expect(labels()).toEqual(["third", "study", "Pig"]);
+    drag(pig, "dragstart");
+    drag(third, "dragover", 2);
+    expect(third.closest('[data-testid="project-row-with-actions"]')).toHaveAttribute("data-project-drop-target", "before");
+    drag(third, "drop", 2);
+    expect(labels()).toEqual(["Pig", "third", "study"]);
+    expect(getProjectRegistry().map((project) => project.displayName)).toEqual(["third", "study", "Pig"]);
+    expect(getSessionRow(getProjectSessionsGroup(group, "Pig"), "Agent Workspace shell")).toBeInTheDocument();
+    const study = getProjectHeaderButton(group, "study");
+    vi.spyOn(study, "getBoundingClientRect").mockReturnValue({ top: 0, height: 20 } as DOMRect);
+    drag(third, "dragstart");
+    drag(study, "dragover", 18);
+    expect(study.closest('[data-testid="project-row-with-actions"]')).toHaveAttribute("data-project-drop-target", "after");
+    drag(study, "drop", 18);
+    expect(labels()).toEqual(["Pig", "study", "third"]);
+    drag(pig, "dragstart");
+    drag(study, "dragover", 2);
+    drag(pig, "dragend");
+    expect(study.closest('[data-testid="project-row-with-actions"]')).not.toHaveAttribute("data-project-drop-target");
+    drag(study, "drop", 2); // External or cancelled drags cannot change the order.
+    expect(labels()).toEqual(["Pig", "study", "third"]);
+
+    firstRender.unmount();
+    renderAppFrame("/", { seedProjects: false });
+    const restored = await screen.findByTestId("sidebar-projects");
+    expect(within(restored).getAllByTestId("project-row-with-actions")
+      .map((row) => projectHeaderLabel(within(row).getAllByRole("button").find((button) => button.hasAttribute("aria-expanded"))!)))
+      .toEqual(["Pig", "study", "third"]);
+  });
+
+  it("treats a removed and re-added Project as new in the sidebar", async () => {
+    addProjectToRegistry(pigProjectPath, { now: () => "2026-06-30T08:00:00.000Z" });
+    addProjectToRegistry("/Users/void/Documents/study", { now: () => "2026-06-30T09:00:00.000Z" });
+    window.localStorage.setItem("pigui.projectSidebar.order.v1", JSON.stringify(["/Users/void/Documents/study", pigProjectPath]));
+    renderAppFrame("/", { seedProjects: false });
+    const group = await screen.findByTestId("sidebar-projects");
+    act(() => { removeProjectFromRegistry(pigProjectPath); });
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem("pigui.projectSidebar.order.v1") ?? "[]"))
+      .toEqual(["/Users/void/Documents/study"]));
+    act(() => { addProjectToRegistry(pigProjectPath, { now: () => "2026-06-30T10:00:00.000Z" }); });
+    expect(within(group).getAllByTestId("project-row-with-actions")
+      .map((row) => projectHeaderLabel(within(row).getAllByRole("button").find((button) => button.hasAttribute("aria-expanded"))!)))
+      .toEqual(["Pig", "study"]);
+  });
+
+  it("allows keyboard-accessible menu moves without expanding a project", async () => {
+    const user = userEvent.setup();
+    addProjectToRegistry(pigProjectPath, { now: () => "2026-06-30T08:00:00.000Z" });
+    addProjectToRegistry("/Users/void/Documents/study", { now: () => "2026-06-30T09:00:00.000Z" });
+    renderAppFrame("/", { seedProjects: false });
+    const group = await screen.findByTestId("sidebar-projects");
+    const pig = getProjectHeaderButton(group, "Pig");
+    const expanded = pig.getAttribute("aria-expanded");
+    await user.click(within(group).getByRole("button", { name: "Project actions for Pig" }));
+    const menu = screen.getByRole("menu", { name: "Project actions for Pig" });
+    const moveUp = within(menu).getByRole("menuitem", { name: "Move Project Up" });
+    moveUp.focus();
+    await user.keyboard("{Enter}");
+    expect(within(group).getAllByTestId("project-row-with-actions")
+      .map((row) => projectHeaderLabel(within(row).getAllByRole("button").find((button) => button.hasAttribute("aria-expanded"))!)))
+      .toEqual(["Pig", "study"]);
+    expect(getProjectHeaderButton(group, "Pig")).toHaveAttribute("aria-expanded", expanded);
+  });
+
   it("opens the global New Chat draft without adding Project draft rows", async () => {
     const user = userEvent.setup();
 
@@ -1027,7 +1114,7 @@ describe("AppFrame", () => {
     expect(removeProjectItem.previousElementSibling).toHaveAttribute("role", "separator");
     expect(
       within(projectActionsMenu).getAllByRole("menuitem").map((item) => item.textContent?.trim()),
-    ).toEqual(["Rename Project", "Reveal in Finder", "Remove Project..."]);
+    ).toEqual(["Move Project Up", "Move Project Down", "Rename Project", "Reveal in Finder", "Remove Project..."]);
     await user.click(removeProjectItem);
 
     expect(confirm).toHaveBeenCalledWith(
