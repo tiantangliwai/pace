@@ -910,10 +910,14 @@ function childSessionIdFromSessionFileHeader(sessionFile: string): string | unde
 
 /**
  * Narrow uiContext for Pi extensions: only the dialog + notification methods
- * are wired. TUI-only methods (custom/setWidget/editor/theme/...) stay no-op,
+ * are wired. TUI-only methods (custom/setWidget/editor/...) stay no-op,
  * preserving the historical "no general ctx.ui bridge" decision while fixing
  * the silent permission flip where confirm() always returned false and
  * select() always returned undefined (ADR-0046, rp-extension-ui parity).
+ * `onTerminalInput` and `theme` follow the SDK noOpUIContext contract
+ * (unsubscribe function / plain-text passthrough) so extensions written for
+ * the CLI TUI survive binding and shutdown instead of crashing on absent
+ * properties.
  */
 function createNarrowUiContext(options: {
   sessionId: string;
@@ -970,7 +974,7 @@ function createNarrowUiContext(options: {
     },
   };
   // TUI-only / cosmetic methods: explicit no-ops so an extension calling them
-  // never throws. This is the same surface the SDK's noOpUIContext provides.
+  // never throws. This mirrors the SDK's noOpUIContext surface.
   const noop = () => {};
   const noopAsync = async () => undefined;
   for (const name of [
@@ -981,15 +985,41 @@ function createNarrowUiContext(options: {
   ]) {
     ui[name] = noop;
   }
-  for (const name of ["custom", "editor", "onTerminalInput"]) {
+  for (const name of ["custom", "editor"]) {
     ui[name] = noopAsync;
   }
+  // The SDK noOpUIContext contract for onTerminalInput is a sync call
+  // returning an unsubscribe function. Extensions store the return value and
+  // invoke it on cleanup (@tintinweb/pi-subagents calls it in
+  // session_shutdown); an async no-op hands back a Promise and the cleanup
+  // dies with "this.inputUnsub is not a function".
+  ui.onTerminalInput = () => () => {};
   ui.getEditorText = () => "";
   ui.getEditorComponent = () => undefined;
   ui.getToolsExpanded = () => false;
   ui.getAllThemes = () => [];
   ui.getTheme = () => undefined;
   ui.setTheme = () => ({ success: false, error: "unsupported" });
+  // Extensions style text through `ctx.ui.theme.fg(...)` and evaluate it
+  // eagerly as call arguments, so a missing `theme` property throws even when
+  // the consuming method (setStatus, ...) is a no-op — pi-lsp-extension died
+  // in session_start exactly this way. Mirror the SDK Theme API with
+  // plain-text passthroughs: Pace has no TUI to style and renders plain text.
+  ui.theme = {
+    style: (text: string) => text,
+    fg: (_color: string, text: string) => text,
+    bg: (_color: string, text: string) => text,
+    bold: (text: string) => text,
+    italic: (text: string) => text,
+    underline: (text: string) => text,
+    inverse: (text: string) => text,
+    strikethrough: (text: string) => text,
+    getFgAnsi: () => "",
+    getBgAnsi: () => "",
+    getColorMode: () => "truecolor",
+    getThinkingBorderColor: () => (text: string) => text,
+    getBashModeBorderColor: () => (text: string) => text,
+  };
   return ui;
 }
 
