@@ -14,8 +14,9 @@ import { createPaceGuardExtension } from "./pi-guard-extension";
  * registering `codemode` or `/mcp`) behave exactly like the CLI. Factories take
  * no options so user settings (`codemode.mode`, MCP servers, ...) apply.
  */
-export function createPaceBuiltInExtensions(): InlineExtension[] {
+export function createPaceBuiltInExtensions(backgroundShell?: InlineExtension): InlineExtension[] {
   return [
+    ...(backgroundShell ? [backgroundShell] : []),
     { name: "codemode", factory: createCodemodeExtension(), replaceable: true, builtin: true },
     { name: "tool-search", factory: createToolSearchExtension(), replaceable: true, builtin: true },
     { name: "mcp", factory: createMcpExtension(), replaceable: true, builtin: true },

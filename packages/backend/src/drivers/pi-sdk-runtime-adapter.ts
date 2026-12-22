@@ -4,6 +4,9 @@
 
 import { createAgentRuntimeEventNormalizer } from "../gateway/agent-runtime-event-normalizer";
 import { createTintinwebSubagentShim, piEventBusFromUnknown } from "../subagent/tintinweb";
+import { observeTintinwebBackgroundTasks } from "../subagent/tintinweb-background-bridge";
+import { observeTintinwebWorkflows } from "../subagent/tintinweb-workflow-bridge";
+import { backgroundShellManagerFor } from "./pi-background-shell-extension";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -15,7 +18,6 @@ import {
   shouldGenerateSessionTitle,
 } from "./session-auto-title";
 import type {
-  AgentPreset,
   ApprovalRequest,
   ApprovalResolution,
   PromptCommand,
@@ -1147,6 +1149,40 @@ async function createPublicPiSdkRuntime(context: {
         });
       },
     });
+    const unsubscribeBackgroundTasks = observeTintinwebBackgroundTasks({
+      sessionId: context.input.sessionId,
+      events: piEventBusFromUnknown(context.resourceLoader) ?? piEventBusFromUnknown(session),
+      subscribeSession: (listener) => {
+        sessionEventListeners.add(listener);
+        return () => { sessionEventListeners.delete(listener); };
+      },
+      onUpdate(task, phase) {
+        emit({
+          piSessionId: session.sessionId,
+          type: "background_task",
+          payload: { type: "background_task", task, phase, surface: "hidden", origin: "sdk" },
+        });
+      },
+    });
+    const unsubscribeWorkflows = observeTintinwebWorkflows({
+      sessionId: context.input.sessionId,
+      events: piEventBusFromUnknown(context.resourceLoader) ?? piEventBusFromUnknown(session),
+      subscribeSession: (listener) => {
+        sessionEventListeners.add(listener);
+        return () => { sessionEventListeners.delete(listener); };
+      },
+      onUpdate(task, phase) {
+        emit({ piSessionId: session.sessionId, type: "background_task", payload: { type: "background_task", task, phase, surface: "hidden", origin: "sdk" } });
+      },
+    });
+    const backgroundShell = backgroundShellManagerFor(context.resourceLoader);
+    const unsubscribeBackgroundShell = backgroundShell?.subscribe((task, phase) => {
+      emit({
+        piSessionId: session.sessionId,
+        type: "background_task",
+        payload: { type: "background_task", task: { ...task, sessionId: context.input.sessionId }, phase, surface: "hidden", origin: "sdk" },
+      });
+    });
     const runtime: PiSdkSessionRuntime = {
       piSessionId: session.sessionId,
       runtimeId: `pi-sdk:${context.input.sessionId}`,
@@ -1249,18 +1285,22 @@ async function createPublicPiSdkRuntime(context: {
         let released = false;
         const release = () => {
           released = true;
+          unsubscribeBackgroundTasks();
+          unsubscribeWorkflows();
+          unsubscribeBackgroundShell?.();
           unsubscribeSubagentShim();
           unsubscribe();
           listeners.clear();
           pendingEvents.length = 0;
           session.dispose();
         };
-        if (!session.extensionRunner && !session.isStreaming) {
+        if (!session.extensionRunner && !session.isStreaming && !backgroundShell) {
           release();
           return;
         }
         disposal = (async () => {
           await session.abort();
+          await backgroundShell?.dispose();
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             if (session.extensionRunner) await Promise.race([

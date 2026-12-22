@@ -91,6 +91,14 @@ export type {
 } from "./session-files";
 
 export {
+  BACKGROUND_TASK_MAX_BYTES,
+  BACKGROUND_TASK_MAX_LINES,
+  limitBackgroundTaskOutput,
+  type BackgroundTask,
+  type BackgroundTaskState,
+} from "./background-task";
+
+export {
   surfaceForMessagePart,
   shouldJournalRuntimeEvent,
   AGENT_STATUS_SURFACES,

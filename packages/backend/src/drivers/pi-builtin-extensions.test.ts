@@ -4,9 +4,12 @@ import { join } from "node:path";
 import {
   DefaultResourceLoader,
   SettingsManager,
+  type ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPaceBuiltInExtensions } from "./pi-builtin-extensions";
+import { createPaceBackgroundShell, registerBackgroundShellManager } from "./pi-background-shell-extension";
+import { createPublicPiSdkRuntimeFactory } from "./pi-sdk-runtime-adapter";
 
 const tempDirs: string[] = [];
 
@@ -39,6 +42,29 @@ async function loadExtensionPaths(options?: { settings?: unknown }) {
 }
 
 describe("createPaceBuiltInExtensions", () => {
+  it("loads the managed shell and forwards its output through the SDK runtime", async () => {
+    const cwd = await tempDir();
+    const agentDir = await tempDir();
+    const shell = createPaceBackgroundShell("app-shell");
+    const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager: SettingsManager.create(cwd, agentDir), extensionFactories: createPaceBuiltInExtensions(shell.extension) });
+    registerBackgroundShellManager(loader, shell.manager);
+    await loader.reload();
+    expect(loader.getExtensions().errors).toEqual([]);
+    const tool = loader.getExtensions().extensions.find((extension) => extension.path === "builtin:pace-background-shell")?.tools.get("background_shell")?.definition;
+    expect(tool).toBeDefined();
+    const session = { sessionId: "pi-shell", isStreaming: false, messages: [], prompt: vi.fn(async () => {}), abort: vi.fn(async () => {}), dispose: vi.fn(), subscribe: vi.fn(() => vi.fn()) };
+    const runtime = await createPublicPiSdkRuntimeFactory({ sdk: { createAgentSession: async () => ({ session }) }, sessionOptionsFor: async () => ({ resourceLoader: loader }) })({ sessionId: "app-shell", projectId: "p", cwd });
+    const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    runtime.onEvent?.((event) => events.push(event));
+    let end!: () => void;
+    const finished = new Promise<void>((resolve) => { end = resolve; });
+    const off = shell.manager.subscribe((_task, phase) => { if (phase === "end") end(); });
+    await tool!.execute("shell-call", { command: `"${process.execPath}" -e "console.log('real output')"` }, undefined, undefined, { cwd } as ExtensionToolContext);
+    await finished;
+    expect(events).toContainEqual(expect.objectContaining({ type: "background_task", payload: expect.objectContaining({ phase: "end", task: expect.objectContaining({ sessionId: "app-shell", source: "shell", ownerToolCallId: "shell-call", state: "completed", output: expect.stringContaining("real output") }) }) }));
+    off();
+    await runtime.dispose?.();
+  });
   it("loads codemode, tool-search, and mcp as builtin extensions", async () => {
     const paths = await loadExtensionPaths();
     expect(paths).toContain("builtin:codemode");

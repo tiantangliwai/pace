@@ -1,4 +1,5 @@
 import type { RuntimePromptImage } from "./prompt-image";
+import type { BackgroundTask } from "./background-task";
 
 // Registry project ids are absolute paths (they start with `/`); this sentinel cannot collide.
 export const CHAT_PROJECT_ID = "chat";
@@ -147,6 +148,8 @@ export type RuntimeGatewaySnapshot = {
   sessionFile?: string;
   checkout?: unknown;
   events: RuntimeGatewayEventEnvelope[];
+  /** Task snapshots are independent of journal replay; watermark is for this Gateway lifetime. */
+  backgroundTasks?: { tasks: BackgroundTask[]; watermark: number };
   summary?: RuntimeGatewaySummary;
   modelControls?: RuntimeModelControls;
   contextUsage?: RuntimeContextUsage;

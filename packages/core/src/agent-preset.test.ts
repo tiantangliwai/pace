@@ -9,6 +9,6 @@ describe("resolveAgentPreset", () => {
 
   it("plan denies edit/write/shell tools", () => {
     const config = resolveAgentPreset("plan");
-    expect(config.excludeTools).toEqual(["edit", "write", "bash", "powershell"]);
+    expect(config.excludeTools).toEqual(["edit", "write", "bash", "powershell", "background_shell"]);
   });
 });

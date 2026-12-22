@@ -2,6 +2,7 @@ import type {
   PrepareChatWorkspaceResult,
   AddLocalResourceInput,
   AddLocalResourceResult,
+  BackgroundTask,
   PackageSourceInput,
   UpdatePackageInput,
   SetResourceEnabledInput,
@@ -52,6 +53,14 @@ export type RuntimeGatewayClientOptions = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isBackgroundTask(value: unknown, sessionId: string): value is BackgroundTask {
+  return isRecord(value) && value.sessionId === sessionId && typeof value.id === "string" && typeof value.name === "string" &&
+    (value.source === "agent" || value.source === "shell" || value.source === "workflow") &&
+    ["queued", "running", "completed", "failed", "cancelled", "unknown"].includes(String(value.state)) &&
+    typeof value.startedAt === "string" && typeof value.updatedAt === "string" &&
+    typeof value.output === "string" && typeof value.outputTruncated === "boolean";
 }
 
 /** Ignore a catalog push that is not a model list. The backend owns the shape. */
@@ -387,6 +396,8 @@ function stateFromSnapshot(snapshot: RuntimeGatewaySnapshot): PiSessionState {
   for (const envelope of snapshot.events) {
     if (envelope.payload.type === "session_info_changed") continue;
     if (envelope.payload.type === "model_catalog_changed") continue;
+    // The task snapshot supersedes journaled start/end boundaries.
+    if (snapshot.backgroundTasks && envelope.payload.type === "background_task") continue;
     if (isAgentRuntimeEventPayload(envelope.payload)) {
       replay.push({
         kind: "agent",
@@ -424,6 +435,7 @@ function stateFromSnapshot(snapshot: RuntimeGatewaySnapshot): PiSessionState {
     status: snapshot.status,
     events,
     ...(replay.length ? { replay } : {}),
+    ...(snapshot.backgroundTasks ? { backgroundTasks: { watermark: snapshot.backgroundTasks.watermark, tasks: snapshot.backgroundTasks.tasks.map((task) => ({ ...task })) } } : {}),
     ...(snapshot.modelControls
       ? {
           modelControls: {
@@ -770,7 +782,18 @@ export function createRuntimeGatewayClient(
       // Subscribe before reading: a response can predate events already on
       // screen. Replay the union, including live deltas, in Gateway order.
       const events = new Map(snapshot.events.map(event => [event.seq, event]));
-      for (const event of buffered) events.set(event.seq, event);
+      const backgroundTasks = snapshot.backgroundTasks ? {
+        watermark: snapshot.backgroundTasks.watermark,
+        tasks: new Map(snapshot.backgroundTasks.tasks.map((task) => [task.id, task])),
+      } : undefined;
+      for (const event of [...buffered].sort((a, b) => a.seq - b.seq)) {
+        if (backgroundTasks && event.payload.type === "background_task") {
+          if (event.seq > backgroundTasks.watermark && isBackgroundTask(event.payload.task, snapshot.sessionId)) {
+            backgroundTasks.tasks.set(event.payload.task.id, event.payload.task);
+            backgroundTasks.watermark = event.seq;
+          }
+        } else events.set(event.seq, event);
+      }
       const ordered = [...events.values()].sort((a, b) => a.seq - b.seq);
       // The snapshot was taken before these pushes. Apply them in order so a
       // history resync does not put the stale catalog back on the composer.
@@ -781,6 +804,7 @@ export function createRuntimeGatewayClient(
         if (next) modelControls = cloneModelControls(next);
       }
       const state = stateFromSnapshot({ ...snapshot,
+        ...(backgroundTasks ? { backgroundTasks: { watermark: backgroundTasks.watermark, tasks: [...backgroundTasks.tasks.values()] } } : {}),
         ...(modelControls ? { modelControls } : {}),
         events: ordered,
         executionState: buffered.some(({ payload }) =>

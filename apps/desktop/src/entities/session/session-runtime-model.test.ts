@@ -29,6 +29,27 @@ function applyAll(
 }
 
 describe("session runtime model", () => {
+  it("projects background tasks independently of the parent run and ignores stale updates", () => {
+    const task = {
+      id: "agent-1", sessionId: "session-1", source: "agent" as const,
+      name: "跟踪本次同步日志", state: "running" as const,
+      startedAt: "2026-07-02T10:00:01.000Z", updatedAt: "2026-07-02T10:00:02.000Z",
+      output: "first log line", outputTruncated: false,
+    };
+    const makeEvent = (value: typeof task): AgentRuntimeEvent => ({
+      type: "background_task", phase: "update", task: value, surface: "hidden", origin: "sdk",
+    });
+    const model = applyAll(createSessionRuntimeModel(), [
+      { seq: 1, timestamp: task.startedAt, event: { type: "run", runId, phase: "start", trigger: "prompt", surface: "hidden", origin: "sdk" } },
+      { seq: 2, timestamp: task.updatedAt, event: { type: "run", runId, phase: "end", trigger: "prompt", outcome: "completed", surface: "hidden", origin: "sdk" } },
+      { seq: 3, timestamp: task.updatedAt, event: makeEvent(task) },
+      { seq: 4, timestamp: task.updatedAt, event: makeEvent({ ...task, output: "updated log" }) },
+      { seq: 3, timestamp: task.updatedAt, event: makeEvent(task) },
+    ]);
+    expect(model.backgroundTasks.get("agent-1")?.output).toBe("updated log");
+    expect(sessionStatusFromRuntimeModel(model)).not.toBe("running");
+  });
+
   it("uses the most recent run start when an old run ID is reused", () => {
     const secondRunId = "pi-session-1:run-2";
     const model = applyAll(createSessionRuntimeModel(), [

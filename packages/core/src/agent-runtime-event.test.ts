@@ -53,6 +53,12 @@ describe("shouldJournalRuntimeEvent", () => {
     expect(shouldJournalRuntimeEvent({ type: "tool", phase: "update", origin: "sdk" })).toBe(false);
   });
 
+  it("journals task boundaries without storing each live output update", () => {
+    expect(shouldJournalRuntimeEvent({ type: "background_task", phase: "start" })).toBe(true);
+    expect(shouldJournalRuntimeEvent({ type: "background_task", phase: "update" })).toBe(false);
+    expect(shouldJournalRuntimeEvent({ type: "background_task", phase: "end" })).toBe(true);
+  });
+
   it("keeps agent lifecycle boundaries", () => {
     for (const payload of [
       { type: "message", phase: "end", origin: "sdk" },

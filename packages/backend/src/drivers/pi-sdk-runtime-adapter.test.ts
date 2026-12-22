@@ -1555,7 +1555,7 @@ describe("Pi SDK public runtime adapter", () => {
   });
 
   it("emits queued-message-consumed for the consumed id when two follow-ups share a body", async () => {
-    const { runtime, session, piFollowUps, consumeFollowUp, notifySession } = await createQueuedRuntime();
+    const { runtime, piFollowUps, consumeFollowUp, notifySession } = await createQueuedRuntime();
     const events: Array<{ type?: string; payload?: Record<string, unknown> }> = [];
     runtime.onEvent?.((event) => events.push(event as { type?: string; payload?: Record<string, unknown> }));
     const imageA = [{ mimeType: "image/png", data: "aaa", name: "a.png" }];
@@ -2332,6 +2332,54 @@ describe("Pi SDK public runtime adapter", () => {
     });
 
     await expect(runtime.listPromptCommands?.()).resolves.toEqual([]);
+  });
+
+  it("streams a background Agent's actual child tool output after the parent tool returns", async () => {
+    vi.useFakeTimers();
+    const managerKey = Symbol.for("pi-subagents:manager");
+    let childListener: ((event: unknown) => void) | undefined;
+    let parentListener: ((event: unknown) => void) | undefined;
+    const childUnsubscribe = vi.fn();
+    const eventListeners = new Map<string, Set<(data: unknown) => void>>();
+    const eventBus = {
+      on(channel: string, handler: (data: unknown) => void) {
+        const listeners = eventListeners.get(channel) ?? new Set();
+        listeners.add(handler);
+        eventListeners.set(channel, listeners);
+        return () => listeners.delete(handler);
+      },
+    };
+    (globalThis as Record<symbol, unknown>)[managerKey] = {
+      getRecord: () => ({ session: { subscribe: (listener: (event: unknown) => void) => { childListener = listener; return childUnsubscribe; } } }),
+    };
+    const session = {
+      sessionId: "parent-1", isStreaming: false, messages: [],
+      prompt: vi.fn(async () => {}), abort: vi.fn(async () => {}), dispose: vi.fn(),
+      subscribe(listener: (event: unknown) => void) { parentListener = listener; return vi.fn(); },
+    };
+    try {
+      const runtime = await createPublicPiSdkRuntimeFactory({
+        sdk: { createAgentSession: vi.fn(async () => ({ session })) },
+        sessionOptions: { resourceLoader: { eventBus } },
+      })({ sessionId: "app-session", projectId: "p", cwd: "/repo" });
+      const events: Array<{ type?: string; payload?: Record<string, unknown> }> = [];
+      runtime.onEvent?.((event) => events.push(event as { type?: string; payload?: Record<string, unknown> }));
+      parentListener?.({ type: "tool_execution_start", toolCallId: "call-1", toolName: "Agent", args: { description: "跟踪本次同步日志", run_in_background: true } });
+      parentListener?.({ type: "tool_execution_end", toolCallId: "call-1", toolName: "Agent", result: { details: { agentId: "ag-1", status: "background" } } });
+      await vi.advanceTimersByTimeAsync(250);
+      childListener?.({ type: "tool_execution_update", toolCallId: "child-1", partialResult: { content: [{ type: "text", text: "sync log line" }] } });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(events.filter((event) => event.type === "background_task").slice(-1)[0]?.payload).toMatchObject({
+        phase: "update", task: { id: "ag-1", name: "跟踪本次同步日志", state: "running", output: "sync log line" },
+      });
+      for (const handler of eventListeners.get("subagents:completed") ?? []) handler({ id: "ag-1" });
+      expect(events.filter((event) => event.type === "background_task").slice(-1)[0]?.payload).toMatchObject({ phase: "end", task: { state: "completed" } });
+      await runtime.dispose?.();
+      expect(childUnsubscribe).toHaveBeenCalledOnce();
+    } finally {
+      delete (globalThis as Record<symbol, unknown>)[managerKey];
+      vi.useRealTimers();
+    }
   });
 
   it("emits hidden subagent records from tintinweb pi.events correlated with Agent tool calls", async () => {

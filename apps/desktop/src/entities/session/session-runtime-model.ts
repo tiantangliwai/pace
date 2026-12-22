@@ -9,6 +9,7 @@ import type {
   AgentRunOutcome,
   AgentRunTrigger,
   AgentStatusCode,
+  BackgroundTask,
   RuntimePromptImage,
   SubagentRecord,
 } from "@pace/core";
@@ -139,6 +140,9 @@ export type SessionRuntimeModel = {
   updatedAt: string | null;
   /** Hidden subagent records, keyed by ownerToolCallId. Never a chat/trajectory row. */
   subagentsByOwnerToolCallId: ReadonlyMap<string, SubagentRecord>;
+  /** Tasks have their own lifecycle and do not affect the parent run status. */
+  backgroundTasks: ReadonlyMap<string, BackgroundTask>;
+  backgroundTaskSeq: ReadonlyMap<string, number>;
 };
 
 export type AgentRuntimeEventInput = {
@@ -158,6 +162,8 @@ export function createSessionRuntimeModel(): SessionRuntimeModel {
     lastSeq: 0,
     updatedAt: null,
     subagentsByOwnerToolCallId: new Map(),
+    backgroundTasks: new Map(),
+    backgroundTaskSeq: new Map(),
   };
 }
 
@@ -543,6 +549,22 @@ export function applyAgentRuntimeEvent(
           toolsRemoved: [...event.toolsRemoved],
         }),
       };
+    }
+
+    case "background_task": {
+      const backgroundTasks = new Map(model.backgroundTasks);
+      const backgroundTaskSeq = new Map(model.backgroundTaskSeq);
+      backgroundTasks.delete(event.task.id);
+      backgroundTasks.set(event.task.id, event.task);
+      backgroundTaskSeq.set(event.task.id, seq);
+      const settled = [...backgroundTasks.values()].filter((task) =>
+        task.state === "completed" || task.state === "failed" || task.state === "cancelled",
+      );
+      for (const task of settled.slice(0, Math.max(0, settled.length - 20))) {
+        backgroundTasks.delete(task.id);
+        backgroundTaskSeq.delete(task.id);
+      }
+      return { ...model, ...base, backgroundTasks, backgroundTaskSeq };
     }
 
     case "subagent": {

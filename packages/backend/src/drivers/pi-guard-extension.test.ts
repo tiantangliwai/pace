@@ -44,6 +44,15 @@ describe("isDangerCommand", () => {
 });
 
 describe("pace guard tool_call handler", () => {
+  it("applies the destructive-command guard to managed background shells", async () => {
+    const confirm = vi.fn(async () => false);
+    const result = await captureHandler()(
+      { type: "tool_call", toolName: "background_shell", toolCallId: "c1", input: { command: "rm -rf /repo" } },
+      { ui: { confirm } },
+    );
+    expect(confirm).toHaveBeenCalledWith("Allow destructive command?", "rm -rf /repo");
+    expect(result).toEqual({ block: true, reason: expect.stringContaining("denied") });
+  });
   it("blocks a danger command when the user denies", async () => {
     const handler = captureHandler();
     const confirm = vi.fn(async () => false);

@@ -3,6 +3,7 @@ import * as piSdk from "@earendil-works/pi-coding-agent";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 import { createPiSdkDriver } from "./pi-sdk-driver";
 import { createPaceBuiltInExtensions } from "./pi-builtin-extensions";
+import { createPaceBackgroundShell, registerBackgroundShellManager } from "./pi-background-shell-extension";
 import {
   createPublicPiSdkRuntimeFactory,
   createPublicPiSdkRuntimeForker,
@@ -25,15 +26,17 @@ const approval = createChildApprovalBridge(message => {
 const options = {
   sdk: piSdk,
   requestApproval: approval.requester,
-  async sessionOptionsFor(input: { cwd: string }) {
+  async sessionOptionsFor(input: { sessionId: string; cwd: string }) {
     // Resume/fork use the cwd stored by Pi. This process owns only that root,
     // so changing cwd before loading extensions cannot affect other Sessions.
     process.chdir(input.cwd);
     const settingsManager = piSdk.SettingsManager.create(input.cwd, agentDir);
+    const backgroundShell = createPaceBackgroundShell(input.sessionId);
     const resourceLoader = new piSdk.DefaultResourceLoader({
       cwd: input.cwd, agentDir, settingsManager,
-      extensionFactories: createPaceBuiltInExtensions(),
+      extensionFactories: createPaceBuiltInExtensions(backgroundShell.extension),
     });
+    registerBackgroundShellManager(resourceLoader, backgroundShell.manager);
     await resourceLoader.reload();
     const modelRuntime = await createPaceModelRuntime({ agentDir, dataDir });
     return { agentDir, settingsManager, resourceLoader, modelRuntime };

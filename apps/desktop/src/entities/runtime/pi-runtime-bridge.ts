@@ -4,6 +4,7 @@
 
 import type {
   AgentRuntimeEvent,
+  BackgroundTask,
   RuntimeContextUsage,
   RuntimeFollowUpMode,
   RuntimeModelControls,
@@ -143,6 +144,7 @@ export type PiSessionState = {
   // Journaled boundary events from the Gateway snapshot; absent on bridges
   // that don't speak the Agent Runtime Event Model.
   replay?: SessionReplayEntry[];
+  backgroundTasks?: { tasks: BackgroundTask[]; watermark: number };
   summary?: PiRuntimeSummary;
   modelControls?: RuntimeModelControls;
   contextUsage?: RuntimeContextUsage;
@@ -314,6 +316,7 @@ export function cloneSessionState(state: PiSessionState): PiSessionState {
     ...state,
     events: state.events.map((event) => ({ ...event })),
     ...(state.replay ? { replay: state.replay.map(cloneReplayEntry) } : {}),
+    ...(state.backgroundTasks ? { backgroundTasks: { watermark: state.backgroundTasks.watermark, tasks: state.backgroundTasks.tasks.map((task) => ({ ...task })) } } : {}),
     summary: state.summary ? { ...state.summary } : undefined,
     modelControls: state.modelControls
       ? {

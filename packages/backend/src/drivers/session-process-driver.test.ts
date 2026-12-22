@@ -79,7 +79,7 @@ describe("Session process isolation", () => {
     const a = await driver.createSession({ sessionId: "a", projectId: "a", cwd: join(root, "a") });
     const b = await driver.createSession({ sessionId: "b", projectId: "b", cwd: join(root, "b") });
     await expect(driver.sendPrompt({ piSessionId: a.piSessionId, prompt: "crash" })).rejects.toThrow("exited");
-    expect(events.some(event => event.piSessionId === a.piSessionId && event.type === "error")).toBe(true);
+    expect(events.some(event => event.piSessionId === a.piSessionId && event.type === "error" && event.payload.runtimeProcessLost === true)).toBe(true);
     expect((await driver.getSnapshot(a.piSessionId)).status).toBe("failed");
     const resumed = await driver.resumeSession({ ...a, sessionFile: "fixture.jsonl" });
     expect(resumed.runtimeId).not.toBe(a.runtimeId);

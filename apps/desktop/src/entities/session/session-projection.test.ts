@@ -22,6 +22,19 @@ function projection(overrides: Partial<SessionProjection>): SessionProjection {
 }
 
 describe("Session Projection state", () => {
+  it("merges task snapshots without overwriting newer live task output", () => {
+    const task = { id: "a", sessionId: "session", source: "agent" as const, name: "watch", state: "running" as const,
+      startedAt: "2026-01-01", updatedAt: "2026-01-01", output: "old", outputTruncated: false };
+    const live = applySessionProjectionEvent(projection({ piSessionId: "pi" }), { type: "agent-event-received", entry: {
+      seq: 9, timestamp: "2026-01-01", event: { type: "background_task", phase: "update", task: { ...task, output: "new" }, origin: "sdk", surface: "hidden" },
+    } });
+    const state: PiSessionState = { piSessionId: "pi", runtimeId: "runtime", projectId: "p", cwd: "/repo", executionState: "ready", status: "idle", events: [], updatedAt: "2026-01-01",
+      backgroundTasks: { watermark: 7, tasks: [task, { ...task, id: "b", state: "unknown" }] } };
+    const result = applySessionProjectionEvent(live, { type: "runtime-state-resynced", state });
+    expect(result.runtimeModel.backgroundTasks.get("a")?.output).toBe("new");
+    expect(result.runtimeModel.backgroundTasks.get("b")?.state).toBe("unknown");
+  });
+
   it("shows interrupted cold history as settled and does not let a late snapshot replace newer live events", () => {
     const base = projection({ piSessionId: "pi", status: "completed" });
     const start = { seq: 1, timestamp: "2026-09-14T00:00:00.000Z", event: {

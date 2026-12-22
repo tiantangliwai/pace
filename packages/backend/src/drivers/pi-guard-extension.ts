@@ -105,7 +105,7 @@ export function createPaceGuardExtension(options: GuardOptions = {}): InlineExte
         // Destructive shell commands.
         if (
           confirmDangerCommands &&
-          (event.toolName === "bash" || event.toolName === "powershell") &&
+          (event.toolName === "bash" || event.toolName === "powershell" || event.toolName === "background_shell") &&
           typeof event.input?.command === "string" &&
           isDangerCommand(event.input.command)
         ) {

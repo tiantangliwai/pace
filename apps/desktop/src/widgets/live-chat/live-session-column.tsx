@@ -75,6 +75,7 @@ import {
 } from "@/features/session-draft";
 import { LiveChatMessage, settledCotViewFromTimeline } from "./live-chat-message";
 import { FullChatComposer } from "./full-chat-composer";
+import { SessionBackgroundTasks } from "./session-background-tasks";
 import {
   messageFromError,
   restoreProjectionRuntimeState,
@@ -1038,6 +1039,7 @@ export function LiveSessionColumn({
             </div>
           ) : readOnlyProjection ? null : (
             <div className="pigui-draft-handoff__composer mt-auto flex shrink-0 flex-col">
+            {liveProjection ? <SessionBackgroundTasks sessionId={liveProjection.id} tasks={[...liveProjection.runtimeModel.backgroundTasks.values()]} /> : null}
             <FullChatComposer
               key={liveProjection?.id}
               isCreating={creating}

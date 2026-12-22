@@ -444,20 +444,34 @@ function runtimeModelFromReplay(
   current: SessionRuntimeModel,
   state: PiSessionState,
 ): SessionRuntimeModel {
-  if (!state.replay?.length) {
-    return state.executionState === "cold" ? createSessionRuntimeModel() : current;
-  }
+  let model = !state.replay?.length
+    ? state.executionState === "cold" ? createSessionRuntimeModel() : current
+    : createSessionRuntimeModel();
 
-  let model = createSessionRuntimeModel();
-
-  for (const step of state.replay) {
+  for (const step of state.replay ?? []) {
     model =
       step.kind === "agent"
         ? applyAgentRuntimeEvent(model, step.entry)
         : runtimeModelAfterLegacyEvent(model, step.event);
   }
 
-  return state.executionState !== "cold" && current.lastSeq > model.lastSeq ? current : model;
+  if (state.executionState !== "cold" && current.lastSeq > model.lastSeq) model = current;
+  if (state.backgroundTasks) {
+    const { tasks, watermark } = state.backgroundTasks;
+    const backgroundTasks = new Map(tasks.map((task) => [task.id, task]));
+    const backgroundTaskSeq = new Map(tasks.map((task) => [task.id, watermark]));
+    if (state.executionState !== "cold") {
+      for (const [id, seq] of current.backgroundTaskSeq) {
+        const task = current.backgroundTasks.get(id);
+        if (seq > watermark && task) {
+          backgroundTasks.set(id, task);
+          backgroundTaskSeq.set(id, seq);
+        }
+      }
+    }
+    model = { ...model, lastSeq: Math.max(model.lastSeq, watermark), backgroundTasks, backgroundTaskSeq };
+  }
+  return model;
 }
 
 function runtimeEventIdentity(event: PiRuntimeEvent): string | null {

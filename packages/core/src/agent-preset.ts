@@ -18,7 +18,7 @@ export type AgentPresetConfig = {
  */
 export function resolveAgentPreset(preset: AgentPreset | undefined): AgentPresetConfig {
   if (preset === "plan") {
-    return { excludeTools: ["edit", "write", "bash", "powershell"] };
+    return { excludeTools: ["edit", "write", "bash", "powershell", "background_shell"] };
   }
   return { excludeTools: [] };
 }

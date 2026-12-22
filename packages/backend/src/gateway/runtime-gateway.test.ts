@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createRuntimeGatewayService,
   type PiRuntimeDriver,
+  type RuntimeGatewayBackendEvent,
   type RuntimeGatewayDriverEvent,
 } from "./runtime-gateway";
 import { createFileSessionEventJournal, createInMemorySessionEventJournal } from "../persistence/session-event-journal";
 import { createInMemorySessionProjectionStore } from "../persistence/session-projection-store";
+import { createFileBackgroundTaskStore } from "../persistence/background-task-store";
 import { createPiSdkDriver } from "../drivers/pi-sdk-driver";
 import { createPublicPiSdkRuntimeFactory, createPublicPiSdkRuntimeForker, createPublicPiSdkRuntimeResumer } from "../drivers/pi-sdk-runtime-adapter";
 import { createRuntimeGatewayClient } from "@/entities/runtime/runtime-gateway-client";
@@ -531,6 +533,39 @@ function agentEvent(
 }
 
 describe("Runtime Gateway service", () => {
+  it("marks active tasks unknown immediately when the session process is lost", async () => {
+    const driver = createFakeRuntimeDriver();
+    const gateway = createRuntimeGatewayService({ driver });
+    await gateway.handleRequest({ id: "create", method: "create_session", params: { sessionId: "app-session-1", projectId: "p", cwd: "/repo" } });
+    const task = { id: "agent-1", sessionId: "app-session-1", source: "agent", name: "Watch", state: "running", startedAt: "2026-01-01", updatedAt: "2026-01-01", output: "actual", outputTruncated: false };
+    const events: Array<RuntimeGatewayBackendEvent> = [];
+    gateway.onEvent((event) => events.push(event));
+    driver.emitDriverEvent({ piSessionId: "pi-session-1", type: "background_task", payload: { type: "background_task", phase: "start", task, origin: "sdk", surface: "hidden" } });
+    driver.emitDriverEvent({ piSessionId: "pi-session-1", type: "error", payload: { kind: "error", runtimeProcessLost: true, title: "Session process stopped" } });
+    const snapshot = await gateway.handleRequest({ id: "snapshot", method: "get_runtime_snapshot", params: { piSessionId: "pi-session-1" } });
+    expect(snapshot.result).toMatchObject({ backgroundTasks: { tasks: [expect.objectContaining({ state: "unknown", output: "actual" })] } });
+    expect(events).toContainEqual(expect.objectContaining({ event: expect.objectContaining({ type: "background_task", payload: expect.objectContaining({ phase: "update", task: expect.objectContaining({ state: "unknown" }) }) }) }));
+  });
+
+  it("streams task progress and recovers an unconfirmed task as unknown", async () => {
+    const driver = createFakeRuntimeDriver();
+    const store = createFileBackgroundTaskStore({ dataDir: defaultDataDir });
+    const journal = createInMemorySessionEventJournal();
+    const projections = createInMemorySessionProjectionStore();
+    const gateway = createRuntimeGatewayService({ driver, journal, projections, backgroundTasks: store });
+    await gateway.handleRequest({ id: "create", method: "create_session", params: { sessionId: "app-session-1", projectId: "p", cwd: "/repo" } });
+    const task = { id: "agent-1", sessionId: "app-session-1", source: "agent", name: "Watch logs", state: "running", startedAt: "2026-01-01", updatedAt: "2026-01-01", output: "real progress", outputTruncated: false };
+    driver.emitDriverEvent({ piSessionId: "pi-session-1", type: "background_task", payload: { type: "background_task", phase: "start", task, origin: "sdk", surface: "hidden" } });
+    const snapshot = await gateway.handleRequest({ id: "get", method: "get_runtime_snapshot", params: { piSessionId: "pi-session-1" } });
+    expect(snapshot.result).toMatchObject({ backgroundTasks: { tasks: [expect.objectContaining({ output: "real progress", state: "running" })] } });
+    await gateway.flush();
+    const coldDriver = createFakeRuntimeDriver();
+    coldDriver.hasSession = () => false;
+    const restarted = createRuntimeGatewayService({ driver: coldDriver, journal, projections, backgroundTasks: store });
+    const cold = await restarted.handleRequest({ id: "cold", method: "get_runtime_snapshot", params: { piSessionId: "pi-session-1" } });
+    expect(cold.result).toMatchObject({ executionState: "cold", backgroundTasks: { tasks: [expect.objectContaining({ output: "real progress", state: "unknown" })] } });
+  });
+
   it("carries the Draft model through the client and gateway into Pi creation without resetting it", async () => {
     const model = { provider: "custom", id: "composer", name: "Composer", reasoning: true };
     const selection = { provider: "custom", modelId: "composer", thinkingLevel: "high" as const };

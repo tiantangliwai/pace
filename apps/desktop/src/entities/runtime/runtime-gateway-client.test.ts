@@ -1344,6 +1344,22 @@ describe("Runtime Gateway client", () => {
     expect(onY).not.toHaveBeenCalled();
   });
 
+  it("merges task progress delivered while reading an older task snapshot", async () => {
+    let receive: ((event: BackendRpcEvent) => void) | undefined;
+    let release!: (snapshot: RuntimeGatewaySnapshot) => void;
+    const task = { id: "a", sessionId: "session-1", source: "agent" as const, name: "watch", state: "running" as const,
+      startedAt: "2026-01-01", updatedAt: "2026-01-01", output: "old", outputTruncated: false };
+    const client = createRuntimeGatewayClient({
+      invoke: () => new Promise((resolve) => { release = resolve as (snapshot: RuntimeGatewaySnapshot) => void; }),
+      onBackendEvent: (handler) => { receive = handler; return vi.fn(); },
+    });
+    const reading = client.loadSession?.({ sessionId: "session-1", piSessionId: "pi-1" });
+    receive?.({ type: "event", event: { id: "update", seq: 9, sessionId: "session-1", piSessionId: "pi-1", type: "background_task", ts: "2026-01-01",
+      payload: { type: "background_task", phase: "update", task: { ...task, output: "new" }, origin: "sdk", surface: "hidden" } } });
+    release({ sessionId: "session-1", runtimeId: "runtime", piSessionId: "pi-1", projectId: "p", cwd: "/repo", status: "idle", events: [], updatedAt: "2026-01-01", backgroundTasks: { tasks: [task], watermark: 7 } });
+    await expect(reading).resolves.toMatchObject({ backgroundTasks: { watermark: 9, tasks: [expect.objectContaining({ output: "new" })] } });
+  });
+
   it("keeps a catalog refresh that arrives during a snapshot read on the resolved state", async () => {
     let receive: ((event: BackendRpcEvent) => void) | undefined;
     let release!: (snapshot: RuntimeGatewaySnapshot) => void;

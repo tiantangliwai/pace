@@ -2,6 +2,7 @@
 // Runtime Gateway envelope payload. Boundaries come from agent-core lifecycle,
 // never from renderer guesses. See docs/adr/0020-agent-runtime-event-model.md.
 
+import type { BackgroundTask } from "./background-task";
 import type { RuntimeContextUsage, RuntimeGatewaySummary } from "./runtime-gateway";
 import type { SubagentEventPhase, SubagentRecord } from "./subagent";
 
@@ -185,6 +186,13 @@ export type AgentRuntimeEvent =
       surface: "hidden";
       origin: AgentEventOrigin;
     }
+  | {
+      type: "background_task";
+      phase: "start" | "update" | "end";
+      task: BackgroundTask;
+      surface: "hidden";
+      origin: AgentEventOrigin;
+    }
   // Plugin-owned child conversation. Hidden: never a chat bubble or Trajectory
   // row. Consumers join it to the parent Agent Tool Call by ownerToolCallId.
   | {
@@ -212,7 +220,7 @@ export function shouldJournalRuntimeEvent(payload: Record<string, unknown>): boo
   // and replaying it would surface as a message on the next open.
   if (payload.type === "model_catalog_changed") return false;
   return !(
-    (payload.type === "message_part" || payload.type === "tool") &&
+    (payload.type === "message_part" || payload.type === "tool" || payload.type === "background_task") &&
     payload.phase === "update"
   );
 }

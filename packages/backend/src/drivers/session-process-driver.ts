@@ -157,7 +157,7 @@ export function createSessionProcessDriver(options: SessionProcessDriverOptions)
       const snapshot = { ...root.snapshot, status: "failed" as const, updatedAt: new Date().toISOString() };
       failed.set(snapshot.piSessionId, snapshot);
       emit({ sessionId: input.sessionId, piSessionId: snapshot.piSessionId, type: "error",
-        payload: { kind: "error", title: "Session process stopped", body: error.message } });
+        payload: { kind: "error", title: "Session process stopped", body: error.message, runtimeProcessLost: true } });
     }, request => {
       emit({
         sessionId: request.sessionId || input.sessionId,

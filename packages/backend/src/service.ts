@@ -73,6 +73,7 @@ import {
 } from "./workspace/workspace-file-search";
 import { createPiSdkDriver } from "./drivers/pi-sdk-driver";
 import { createPaceBuiltInExtensions } from "./drivers/pi-builtin-extensions";
+import { createPaceBackgroundShell, registerBackgroundShellManager } from "./drivers/pi-background-shell-extension";
 import { inspectRuntime } from "./drivers/pi-runtime-info";
 import {
   createTerminalManager,
@@ -93,6 +94,7 @@ import {
   resolveDataDir,
   type SessionEventJournal,
 } from "./persistence/session-event-journal";
+import { createFileBackgroundTaskStore } from "./persistence/background-task-store";
 import {
   createFileSessionProjectionStore,
   repairProjectionSessionFiles,
@@ -281,10 +283,12 @@ export function createBackendService(options: BackendServiceOptions = {}): Backe
     sdk: piSdk,
     async sessionOptionsFor(input: { sessionId: string; cwd: string }) {
       const settingsManager = piSdk.SettingsManager.create(input.cwd, agentDir);
+      const backgroundShell = createPaceBackgroundShell(input.sessionId);
       const resourceLoader = new piSdk.DefaultResourceLoader({
         cwd: input.cwd, agentDir, settingsManager,
-        extensionFactories: createPaceBuiltInExtensions(),
+        extensionFactories: createPaceBuiltInExtensions(backgroundShell.extension),
       });
+      registerBackgroundShellManager(resourceLoader, backgroundShell.manager);
       await resourceLoader.reload();
       const modelRuntime = await createPaceModelRuntime({ agentDir, dataDir });
       return { agentDir, settingsManager, resourceLoader, modelRuntime };
@@ -299,6 +303,7 @@ export function createBackendService(options: BackendServiceOptions = {}): Backe
     driver: runtimeDriver,
     projections: sessionProjectionStore,
     journal: runtimeJournal,
+    backgroundTasks: createFileBackgroundTaskStore({ dataDir }),
     dataDir,
   });
   const modelCatalog = options.modelCatalog ?? createModelCatalog({

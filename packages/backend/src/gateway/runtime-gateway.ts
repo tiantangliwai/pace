@@ -41,6 +41,8 @@ import {
   type PersistedSessionProjection,
 } from "../persistence/session-projection-store";
 import { resolvePersistedListUpdatedAt } from "../persistence/session-list-time";
+import { boundedBackgroundTasks, isBackgroundTask, type BackgroundTaskStore } from "../persistence/background-task-store";
+import { createBackgroundTaskController } from "./background-task-controller";
 
 export type RuntimeGatewayDriverEvent = Omit<RuntimeGatewayEventInput, "sessionId"> & {
   sessionId?: string;
@@ -193,6 +195,7 @@ export type RuntimeGatewayServiceOptions = {
   // fall back to whatever events the driver reports (historically none).
   journal?: SessionEventJournal;
   projections?: SessionProjectionStore;
+  backgroundTasks?: BackgroundTaskStore;
   now?: () => string;
   idFactory?: () => string;
   dataDir?: string;
@@ -210,6 +213,7 @@ export function createRuntimeGatewayService(
     idFactory: options.idFactory,
   });
   const projectionWrites = createRuntimeEventProjectionWriter(options.projections);
+  const backgroundTasks = createBackgroundTaskController(options.backgroundTasks);
   const initializationEvents = new Map<string, RuntimeGatewayDriverEvent[]>();
   const requests = new Map<string, Promise<void>>();
   const subagentsByPiSessionId = new Map<string, SubagentRecord[]>();
@@ -244,6 +248,12 @@ export function createRuntimeGatewayService(
       return null;
     }
 
+    if (event.type === "error" && event.payload.runtimeProcessLost === true) {
+      for (const task of backgroundTasks.unconfirmedTasks(sessionId)) {
+        emit({ sessionId, piSessionId: event.piSessionId, type: "background_task", payload: { type: "background_task", phase: "update", task: { ...task, updatedAt: now() }, origin: "sdk", surface: "hidden" } });
+      }
+    }
+
     const envelope = nextEvent({
       sessionId,
       piSessionId: event.piSessionId,
@@ -253,6 +263,10 @@ export function createRuntimeGatewayService(
       payload: event.payload,
     });
     rememberSubagentPayload(event.piSessionId, event.payload);
+    if (event.payload.type === "background_task" && isBackgroundTask(event.payload.task, sessionId)) {
+      const [task] = boundedBackgroundTasks(sessionId, [event.payload.task]);
+      if (task) backgroundTasks.record(sessionId, task, envelope.seq);
+    }
     const backendEvent: RuntimeGatewayBackendEvent = {
       type: "event",
       event: envelope,
@@ -339,6 +353,15 @@ export function createRuntimeGatewayService(
           }
         }
       }
+      if (request.method === "get_runtime_snapshot" || request.method === "resume_session" || request.method === "create_session") {
+        const snapshot = result as RuntimeGatewaySnapshot;
+        result = { ...snapshot, backgroundTasks: await backgroundTasks.snapshot(snapshot.sessionId) };
+      } else if (request.method === "fork_session") {
+        const fork = result as ForkRuntimeSessionResult;
+        result = { ...fork, snapshot: { ...fork.snapshot, backgroundTasks: await backgroundTasks.snapshot(fork.snapshot.sessionId) } };
+      } else if (request.method === "delete_session") {
+        await backgroundTasks.remove(requiredString(paramsRecord(request.params).sessionId, "sessionId"));
+      }
       return result;
     } finally {
       if (initializingSessionId) initializationEvents.delete(initializingSessionId);
@@ -348,7 +371,7 @@ export function createRuntimeGatewayService(
   return {
     publish: emit,
     advanceSequence(events) { nextEvent.advanceTo(events.reduce((seq, event) => Math.max(seq, event.seq), 0)); },
-    flush: () => projectionWrites.flush(),
+    async flush() { await projectionWrites.flush(); await backgroundTasks.flush(); },
     async handleRequest(request) {
       const params = paramsRecord(request.params);
       const piSessionId = typeof params.piSessionId === "string" ? params.piSessionId : undefined;
@@ -1109,22 +1132,6 @@ async function getProjectionBySessionId(input: {
   sessionId: string;
 }) {
   return input.store.get(input.sessionId);
-}
-
-async function saveMergedProjection(input: {
-  store?: SessionProjectionStore;
-  projection: PersistedSessionProjection;
-}) {
-  if (!input.store) {
-    return;
-  }
-
-  const current = await getProjectionBySessionId({
-    store: input.store,
-    sessionId: input.projection.sessionId,
-  });
-
-  await input.store.save(mergeSessionProjection(current, input.projection));
 }
 
 async function saveSnapshotProjection(input: {
