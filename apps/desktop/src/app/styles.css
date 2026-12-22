@@ -1100,3 +1100,10 @@ html[data-pigui-vibrancy] .pigui-app-sidenav > div:not(#\#):not(#\#):not(#\#) {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
+
+/* Allow task disclosure labels to occupy the row, keeping their columns aligned. */
+.session-background-task-row > .astryx-collapsible-trigger > span:first-child {
+  flex: 1;
+  min-width: 0;
+  padding-inline-end: var(--spacing-2);
+}

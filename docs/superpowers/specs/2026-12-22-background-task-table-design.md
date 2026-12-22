@@ -8,7 +8,7 @@ Make multiple background tasks easy to scan without losing access to their actua
 
 - Keep the existing session-scoped, initially collapsed background task panel and running-task count.
 - When the panel is open, display a compact, table-like list with task name, source, state and last-activity time. Indicate state accessibly as text as well as a status dot.
-- Sort by start time, newest first; updating progress must not move an existing task. Preserve input order for equal timestamps, and place invalid timestamps after valid ones while preserving their input order.
+- Sort by start time, newest first; updating progress must not move an existing task. Break equal-time ties deterministically by task ID, and place invalid timestamps after valid ones, also ordered by ID.
 - Each task is independently collapsed by default and can be opened and closed using a keyboard-accessible control. Opening one task does not open or close another.
 - The expanded area shows the task ID, start time, last activity, exit code when present, actual output, and the existing unavailable or truncated notices. No fake preview or business-success conclusion is generated.
 - Keep the explanation that only supported agents and managed processes are observable, and that task state does not establish business success. Ensure long names and output do not overflow; adapt the columns for narrow chat areas while preserving access to all details.
