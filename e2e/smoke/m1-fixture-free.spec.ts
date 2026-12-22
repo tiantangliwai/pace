@@ -254,6 +254,60 @@ test.describe("M3: Real diff action surface", () => {
     }
   });
 
+  test("keeps the dock toggle clickable across resize, maximize, and dock dragging", async () => {
+    const testApp = await launchPace({ seedGitChanges: true, seedPreflightAuth: true });
+    try {
+      await testApp.resizeWindow(1280, 780);
+      await openSession(testApp.window, testApp.project!, testApp.projection!);
+      const toggle = testApp.window.getByRole("button", { name: "Session dock", exact: true });
+      const hitTarget = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return !!hit && (hit === element || element.contains(hit));
+      };
+      const assertClickable = async () => {
+        await expect(toggle).toBeVisible();
+        await expect.poll(() => toggle.evaluate(hitTarget)).toBe(true);
+      };
+      await assertClickable();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      const diagnostics = testApp.window.getByRole("button", { name: "Run diagnostics", exact: true });
+      await expect(diagnostics).toBeVisible();
+      await expect.poll(() => diagnostics.evaluate(hitTarget)).toBe(true);
+
+      const handle = testApp.window.getByRole("separator", { name: "Resize Session dock" });
+      const dockPane = testApp.window.getByTestId("session-workspace-aside-pane");
+      const initialDockWidth = (await dockPane.boundingBox())!.width;
+      const box = await handle.boundingBox();
+      expect(box).not.toBeNull();
+      await testApp.window.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      await testApp.window.mouse.down();
+      await testApp.window.mouse.move(box!.x + 100, box!.y + box!.height / 2, { steps: 8 });
+      await testApp.window.mouse.up();
+      await expect.poll(async () => (await dockPane.boundingBox())!.width).toBeLessThan(initialDockWidth - 20);
+      await assertClickable();
+      await expect.poll(() => diagnostics.evaluate(hitTarget)).toBe(true);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+      await assertClickable();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await testApp.resizeWindow(960, 780);
+      await assertClickable();
+      await expect.poll(() => diagnostics.evaluate(hitTarget)).toBe(true);
+
+      await testApp.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.maximize());
+      await expect.poll(() => testApp.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMaximized())).toBe(true);
+      await assertClickable();
+      await expect.poll(() => diagnostics.evaluate(hitTarget)).toBe(true);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    } finally {
+      await testApp.close();
+    }
+  });
+
   test("puts the Session dock beside Chat in a wide Electron window", async () => {
     const testApp = await launchPace({ seedGitChanges: true, seedPreflightAuth: true });
 

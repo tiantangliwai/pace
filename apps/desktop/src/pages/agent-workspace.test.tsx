@@ -408,7 +408,7 @@ describe("AgentWorkspaceSessionsPage", () => {
     const liveColumn = screen.getByTestId("live-session-column");
     // Session hydration and auto-selection settle asynchronously after the
     // sessions view mounts; the toolbar appears once a session is selected.
-    const navbarActions = await screen.findByTestId("navbar-actions");
+    const workspaceToolbar = await screen.findByTestId("session-dock-toggle-toolbar");
 
     expect(within(liveColumn).queryByText("Evidence preserved")).not.toBeInTheDocument();
     expect(within(liveColumn).queryByText("Analyze preserved")).not.toBeInTheDocument();
@@ -428,15 +428,18 @@ describe("AgentWorkspaceSessionsPage", () => {
     expect(sessionsView).not.toHaveClass("pt-6", "py-6");
     // One toolbar toggle now stands for the whole dock; Changes and
     // Actions are surfaces inside it, not separate toolbar buttons.
-    const sessionDockButton = within(navbarActions).getByRole("button", {
+    const sessionDockButton = within(workspaceToolbar).getByRole("button", {
       name: "Session dock",
     });
+    expect(sessionDockButton.closest('[data-testid="project-sessions-view"]')).toBe(sessionsView);
+    expect(sessionDockButton.closest('[data-testid="session-dock"]')).toBeNull();
+    expect(sessionDockButton.closest('[data-testid="navbar-actions"]')).toBeNull();
 
     expect(
-      within(navbarActions).queryByRole("button", { name: "Session changes" }),
+      within(workspaceToolbar).queryByRole("button", { name: "Session changes" }),
     ).not.toBeInTheDocument();
     expect(
-      within(navbarActions).queryByRole("button", { name: "Session actions" }),
+      within(workspaceToolbar).queryByRole("button", { name: "Session actions" }),
     ).not.toBeInTheDocument();
     const chatConversation = liveColumn.querySelector('[data-slot="chat-conversation"]');
     const promptInput = liveColumn.querySelector('[data-slot="prompt-input"]');
@@ -532,7 +535,7 @@ describe("AgentWorkspaceSessionsPage", () => {
     expect(
       within(liveColumn).queryByText("Queue is the default while Pi is running."),
     ).not.toBeInTheDocument();
-    expect(within(navbarActions).queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+    expect(within(workspaceToolbar).queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     const terminalDialog = await openSessionSurfaceSheet(user, "Terminal");
@@ -552,6 +555,8 @@ describe("AgentWorkspaceSessionsPage", () => {
     const toggle = await screen.findByRole("button", { name: "Session dock" });
     await user.click(toggle);
     const panel = await screen.findByRole("complementary", { name: "Changes" });
+    expect(screen.getByRole("button", { name: "Session dock" })).toBe(toggle);
+    expect(toggle).toHaveFocus();
     expect(
       within(panel).getByRole("button", { name: "Refresh Session changes" }),
     ).toBeInTheDocument();
@@ -569,6 +574,8 @@ describe("AgentWorkspaceSessionsPage", () => {
     await waitFor(() => {
       expect(screen.queryByTestId("session-dock")).not.toBeInTheDocument();
     });
+    expect(screen.getByRole("button", { name: "Session dock" })).toBe(toggle);
+    expect(toggle).toHaveFocus();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -665,13 +672,12 @@ describe("AgentWorkspaceSessionsPage", () => {
     // horizontal padding may sit between the split view and the viewport.
     expect(aside.closest(".max-w-\\[96rem\\]")).toBeNull();
     expect(screen.getByTestId("project-sessions-view")).not.toHaveClass("px-6");
-    // The toolbar toggle is the head of the rail column: docked, it sits on
-    // the rail's axis (a rail-width slot that cancels the header inset).
+    // The toggle belongs to Chat, not the dock's resize handle or surface bar.
     expect(
-      screen.getByRole("button", { name: "Session dock" }).closest(
-        '[data-testid="session-dock-trigger-rail-slot"]',
-      ),
-    ).toHaveClass("w-11", "-mr-4", "justify-center");
+      within(screen.getByTestId("session-workspace-main-pane"))
+        .getByTestId("session-dock-toggle-toolbar"),
+    ).toContainElement(screen.getByRole("button", { name: "Session dock" }));
+    expect(within(aside).getByRole("button", { name: "Run diagnostics" })).toBeInTheDocument();
 
     // The rail swaps the surface inside the same docked panel.
     await user.click(
@@ -1760,7 +1766,7 @@ describe("AgentWorkspaceSessionsPage", () => {
       await within(liveColumn).findByRole("button", { name: "Stop" }),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByTestId("navbar-actions")).queryByRole("button", { name: "Stop" }),
+      within(screen.getByTestId("session-dock-toggle-toolbar")).queryByRole("button", { name: "Stop" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Abort")).not.toBeInTheDocument();
 

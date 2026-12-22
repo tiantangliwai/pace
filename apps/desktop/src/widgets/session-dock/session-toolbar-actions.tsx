@@ -7,5 +7,5 @@ export function SessionToolbarActions({
   dockOpen?: boolean;
   onDockOpenChange?: (isOpen: boolean) => void;
 }) {
-  return <SessionDockTrigger alignToRail isOpen={dockOpen} onOpenChange={onDockOpenChange} />;
+  return <SessionDockTrigger isOpen={dockOpen} onOpenChange={onDockOpenChange} />;
 }

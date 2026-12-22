@@ -1,11 +1,6 @@
 import { HStack } from "@astryxdesign/core/HStack";
 import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
 import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from "@astryxdesign/core/SegmentedControl";
-import { Selector } from "@astryxdesign/core/Selector";
-import {
   SessionDock,
   sessionDockDefaultWidthPx,
   sessionDockResizableBounds,
@@ -24,9 +19,6 @@ import {
 } from "react";
 import { AppFrame } from "@/widgets/app-frame";
 import { defaultSidebarProjectSessionProjections } from "@/dev/fixtures/agent-workspace";
-import {
-  Stop,
-} from "@/shared/ui/icons";
 import {
   shouldUseBrowserDevelopmentData,
 } from "@/dev/browser-development-data";
@@ -47,7 +39,6 @@ import { type ProjectRegistryEntry } from "@/entities/project/project-registry";
 import { useVisibleProjectRegistry } from "@/entities/project/visible-registry";
 import { createDefaultPiRuntimeBridge } from "@/entities/runtime/pi-runtime-factory";
 import {
-  type ExecutionCheckout,
   type PiRuntimeBridge,
 } from "@/entities/runtime/pi-runtime-bridge";
 import {
@@ -80,7 +71,6 @@ import type { TerminalInstanceInfo } from "@/entities/terminal/terminal-client";
 import { useSettingsDialog } from "@/shared/settings-navigation";
 import {
   SessionProjectionsStoreProvider,
-  sessionProjectionFromPersistedProjection,
   useSessionProjections,
   useSessionProjectionsStoreOptional,
 } from "@/entities/session/use-session-projections";
@@ -148,6 +138,7 @@ export function AgentWorkspaceSessionsView({
   workspace,
   aside,
   asideOpen = true,
+  dockToggle,
   onDraftSubmit = () => {},
   onSessionCreationStarted,
   onSessionCreated,
@@ -169,6 +160,8 @@ export function AgentWorkspaceSessionsView({
   aside?: ReactNode;
   /** False while the dock plays its exit; the pane closes on the same clock. */
   asideOpen?: boolean;
+  /** Session-scoped toggle sits inside Chat, outside the window titlebar. */
+  dockToggle?: ReactNode;
   onDraftSubmit?: (event: SessionDraftSubmitEvent) => void;
   onSessionCreationStarted?: (projection: SessionProjection) => void;
   onSessionCreated?: (projection: SessionProjection) => void;
@@ -294,7 +287,7 @@ export function AgentWorkspaceSessionsView({
     maxSizePx: asideSizeBounds.maxSizePx,
   });
   const { resize: resizeAside, size: asideSize } = asideResizable;
-  // The split view mounts with the dock, so a mount always plays the enter.
+  // Track pane motion on mount and whenever its open state changes.
   const asideMotion = useSessionDockMotionState(asideOpen, true);
 
   // `useResizable` clamps each drag against the current bounds but keeps the
@@ -305,6 +298,18 @@ export function AgentWorkspaceSessionsView({
       resizeAside(asideSizeBounds.maxSizePx);
     }
   }, [asideSize, asideSizeBounds.maxSizePx, resizeAside]);
+
+  const chatPane = (
+    <>
+      <TitlebarBand />
+      {dockToggle ? (
+        <HStack className="h-10 shrink-0 justify-end pr-4" data-testid="session-dock-toggle-toolbar">
+          {dockToggle}
+        </HStack>
+      ) : null}
+      <div className="min-h-0 flex-1">{liveSession}</div>
+    </>
+  );
 
   return (
     <article
@@ -319,77 +324,71 @@ export function AgentWorkspaceSessionsView({
         className="pointer-events-none absolute inset-x-0 top-10 z-10 h-px bg-separator"
         data-testid="session-workspace-titlebar-rule"
       />
-      {/* Both layouts span the full width: Chat centers itself via its own
-          max-width, so an outer centered box would only strand the docked
-          dock's rail (ADR-0028) and Chat's scrollbar short of the
-          window edge. */}
-      {aside ? (
+      {/* Keep Chat mounted as the dock enters and leaves so its controls retain
+          focus and in-progress composer state. */}
+      <div
+        className="flex h-full min-h-0 w-full flex-row"
+        data-slot="resizable"
+        data-testid="session-workspace-split-view"
+        ref={setSplitElement}
+      >
         <div
-          className="flex h-full min-h-0 w-full flex-row"
-          data-slot="resizable"
-          data-testid="session-workspace-split-view"
-          ref={setSplitElement}
+          className="h-full min-h-0 min-w-0 flex-1"
+          data-slot="resizable-panel"
         >
           <div
-            className="h-full min-h-0 min-w-0 flex-1"
-            data-slot="resizable-panel"
+            className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+            data-testid="session-workspace-main-pane"
           >
-            <div
-              className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
-              data-testid="session-workspace-main-pane"
-            >
-              <TitlebarBand />
-              <div className="min-h-0 flex-1">{liveSession}</div>
-            </div>
+            {chatPane}
           </div>
-          <ResizeHandle
-            direction="horizontal"
-            hasDivider
-            isReversed
-            label="Resize Session dock"
-            // Astryx 0.3.0 `hitAreaOffsetX` carries a `-50%` Y translate meant
-            // for vertical handles, so a side-biased pill shifts the grab zone
-            // up by half its height and only the divider's top half is
-            // draggable. Centering the pill skips that offset entirely.
-            pillPlacement="center"
-            resizable={asideResizable.props}
-          />
-          {/* Width, not transform, on purpose: the divider and Chat's column
-              have to move with the dock's edge, and only a layout change
-              does that. It runs solely while the dock is in motion, so drags
-              stay 1:1; the inner box keeps the full width so the sliding
-              content is clipped, never squeezed. */}
-          <div
-            className="pigui-session-dock-pane h-full min-h-0 shrink-0"
-            data-motion={asideMotion.moving ? "true" : undefined}
-            data-open={asideOpen ? "true" : "false"}
-            data-slot="resizable-panel"
-            style={
-              {
-                "--pigui-session-dock-width": `${asideResizable.size}px`,
-              } as CSSProperties
-            }
-            onTransitionEnd={(event) => {
-              if (event.target === event.currentTarget) {
-                asideMotion.settle();
+        </div>
+        {aside ? (
+          <>
+            <ResizeHandle
+              direction="horizontal"
+              hasDivider
+              isReversed
+              label="Resize Session dock"
+              // Astryx 0.3.0 `hitAreaOffsetX` carries a `-50%` Y translate meant
+              // for vertical handles, so a side-biased pill shifts the grab zone
+              // up by half its height and only the divider's top half is
+              // draggable. Centering the pill skips that offset entirely.
+              pillPlacement="center"
+              resizable={asideResizable.props}
+            />
+            {/* Width, not transform, on purpose: the divider and Chat's column
+                have to move with the dock's edge, and only a layout change
+                does that. It runs solely while the dock is in motion, so drags
+                stay 1:1; the inner box keeps the full width so the sliding
+                content is clipped, never squeezed. */}
+            <div
+              className="pigui-session-dock-pane h-full min-h-0 shrink-0"
+              data-motion={asideMotion.moving ? "true" : undefined}
+              data-open={asideOpen ? "true" : "false"}
+              data-slot="resizable-panel"
+              style={
+                {
+                  "--pigui-session-dock-width": `${asideResizable.size}px`,
+                } as CSSProperties
               }
-            }}
-          >
-            <div
-              className="h-full min-h-0 overflow-hidden"
-              data-testid="session-workspace-aside-pane"
-              style={{ width: asideResizable.size }}
+              onTransitionEnd={(event) => {
+                if (event.target === event.currentTarget) {
+                  asideMotion.settle();
+                }
+              }}
             >
-              {aside}
+              <div
+                className="h-full min-h-0 overflow-hidden"
+                data-testid="session-workspace-aside-pane"
+                style={{ width: asideResizable.size }}
+              >
+                {aside}
+              </div>
             </div>
-          </div>
-        </div>
-      ) : (
-        <div className="flex h-full min-h-0 w-full flex-col">
-          <TitlebarBand />
-          <div className="min-h-0 flex-1">{liveSession}</div>
-        </div>
-      )}
+          </>
+        ) : null}
+      </div>
     </article>
   );
 }
@@ -685,12 +684,6 @@ export function AgentWorkspaceSessionsPage() {
       sessionsHydrated={sessionsHydrated}
       selectedSessionId={selectedSessionId}
       onSelectedSessionIdChange={setSelectedSessionId}
-      toolbarActions={!showDraft && selectedSessionProjection ? (
-        <SessionToolbarActions
-          dockOpen={dockOpen}
-          onDockOpenChange={setDockOpen}
-        />
-      ) : undefined}
     >
       <div
         className="flex h-full min-h-0 min-w-0 flex-col"
@@ -715,6 +708,9 @@ export function AgentWorkspaceSessionsPage() {
       <AgentWorkspaceSessionsView
         sessionChanges={sessionChanges}
         asideOpen={!showDraft && dockOpen}
+        dockToggle={!showDraft && selectedSessionProjection ? (
+          <SessionToolbarActions dockOpen={dockOpen} onDockOpenChange={setDockOpen} />
+        ) : undefined}
         aside={
           !showDraft && dockMounted ? (
             <SessionDock
