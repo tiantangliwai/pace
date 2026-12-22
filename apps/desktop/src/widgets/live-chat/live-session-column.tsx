@@ -1046,6 +1046,7 @@ export function LiveSessionColumn({
               isStoppingRun={stoppingRun}
               queueMode={queueMode}
               projection={liveProjection}
+              projectName={projects.find((project) => project.id === liveProjection?.projectId)?.displayName}
               draftBranchLabel={draftLocationOfThisSession?.branchLabel ?? null}
               draftCheckoutMode={draftLocationOfThisSession?.checkoutMode ?? null}
               sessionChanges={sessionChanges}

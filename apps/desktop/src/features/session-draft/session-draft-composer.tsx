@@ -409,6 +409,7 @@ export function SessionDraftComposer({
           />
         ) : (
           <CheckoutStrategyPicker
+            projectName={projects.find((project) => project.id === draft.projectId)?.displayName}
             selectedCheckoutMode={selectedCheckoutMode}
             onCheckoutModeChange={onDraftCheckoutModeChange}
           />

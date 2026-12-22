@@ -80,6 +80,7 @@ export function FullChatComposer({
   isCreating = false,
   isStoppingRun = false,
   projection,
+  projectName,
   draftBranchLabel,
   draftCheckoutMode,
   sessionChanges: providedSessionChanges,
@@ -97,6 +98,8 @@ export function FullChatComposer({
   isCreating?: boolean;
   isStoppingRun?: boolean;
   projection?: SessionProjection | null;
+  /** Name resolved from this Session's Project, never from a different route. */
+  projectName?: string;
   /** Branch the Session Draft showed, kept until Git answers for the checkout. */
   draftBranchLabel?: string | null;
   /** Where the Draft said to run, kept until the Session has its checkout. */
@@ -530,7 +533,7 @@ export function FullChatComposer({
           <ComposerStaticChip
             chrome="selector"
             icon={locationMode === "worktree" ? FolderLibrary : Computer}
-            label={checkoutModeLabels[locationMode]}
+            label={projectName || checkoutModeLabels[locationMode]}
             testId="composer-location-label"
           />
         )

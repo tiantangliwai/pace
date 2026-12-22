@@ -95,6 +95,24 @@ describe("Context usage placement", () => {
     };
   }
 
+  it("uses the project name for local and worktree sessions and falls back safely", () => {
+    const projection = boundProjection();
+    const { rerender } = render(
+      <FullChatComposer projection={projection} projectName="Pig Docs" draftCheckoutMode="worktree" />,
+    );
+    const location = screen.getByTestId("composer-location-label");
+    expect(location).toHaveTextContent("Pig Docs");
+
+    rerender(<FullChatComposer projection={projection} projectName="Renamed Docs" />);
+    expect(location).toHaveTextContent("Renamed Docs");
+
+    rerender(<FullChatComposer projection={projection} />);
+    expect(location).toHaveTextContent("Project folder");
+
+    rerender(<FullChatComposer projection={boundProjection({ projectId: CHAT_PROJECT_ID })} projectName="Wrong Project" />);
+    expect(location).toHaveTextContent("Chat");
+  });
+
   it("meters the context window as a ring on the composer footer line", () => {
     const footer = renderComposerFooter(boundProjection());
 

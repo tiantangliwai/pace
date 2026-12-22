@@ -16,9 +16,11 @@ export function checkoutModeToExecutionMode(
 
 export function CheckoutStrategyPicker({
   selectedCheckoutMode,
+  projectName,
   onCheckoutModeChange,
 }: {
   selectedCheckoutMode: SessionDraftCheckoutMode;
+  projectName?: string;
   onCheckoutModeChange: (checkoutMode: SessionDraftCheckoutMode) => void;
 }) {
   return (
@@ -29,7 +31,7 @@ export function CheckoutStrategyPicker({
         label="Where to work"
         placement="below"
         renderOption={(option) => (
-          <SelectorOption label={option.label} icon={option.icon}
+          <SelectorOption label={checkoutModeLabels[option.value === "worktree" ? "worktree" : "local"]} icon={option.icon}
             description={option.value === "local"
               ? "Edit files directly in the selected project."
               : "Create a separate Git worktree for this chat."} />
@@ -37,7 +39,7 @@ export function CheckoutStrategyPicker({
         options={[
           {
             value: "local",
-            label: checkoutModeLabels.local,
+            label: projectName || checkoutModeLabels.local,
             icon: (
               <Computer
                 aria-hidden="true"
@@ -48,7 +50,7 @@ export function CheckoutStrategyPicker({
           },
           {
             value: "worktree",
-            label: checkoutModeLabels.worktree,
+            label: projectName || checkoutModeLabels.worktree,
             icon: (
               <FolderLibrary
                 aria-hidden="true"

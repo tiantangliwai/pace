@@ -128,7 +128,7 @@ function DraftComposer({
       recommendedCheckoutMode="local"
       projectGit={{ summary: projectGitSummary, checkoutBranch: async () => {} }}
       onDraftChange={(prompt) => setDraft((current) => ({ ...current, prompt }))}
-      onDraftCheckoutModeChange={() => {}}
+      onDraftCheckoutModeChange={(checkoutMode) => setDraft((current) => ({ ...current, checkoutMode }))}
       onDraftBaseRefChange={() => {}}
       onDraftTargetChange={() => {}}
       onDraftSubmit={onDraftSubmit}
@@ -189,6 +189,24 @@ describe("SessionDraftComposer", () => {
     expect(prompt).toHaveFocus();
     await user.keyboard(" for Friday");
     expect(promptValue(prompt)).toBe("Fix the failing test for Friday");
+  });
+
+  it("shows the project name for either checkout mode and keeps mode options distinct", async () => {
+    const user = userEvent.setup();
+    const draft = saveSessionDraft(pigProjectPath, "");
+    const { rerender } = render(<DraftComposer draft={draft} projects={[pigProject]} />);
+
+    const trigger = await screen.findByTestId("checkout-strategy-trigger");
+    expect(trigger).toHaveTextContent("Pig");
+    await user.click(trigger);
+    expect(await screen.findByRole("option", { name: /Project folder/ })).toBeInTheDocument();
+    const worktree = screen.getByRole("option", { name: /Git worktree/ });
+    await user.click(worktree);
+    expect(trigger).toHaveTextContent("Pig");
+    expect(within(trigger).queryByTestId("checkout-strategy-local-icon")).not.toBeInTheDocument();
+
+    rerender(<DraftComposer draft={draft} projects={[{ ...pigProject, displayName: "Renamed Pig" }]} />);
+    expect(trigger).toHaveTextContent("Renamed Pig");
   });
 
   it("explains how the two project execution choices affect files", async () => {

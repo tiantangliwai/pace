@@ -20,7 +20,7 @@ import {
   AgentWorkspaceSessionsPage,
   AgentWorkspaceSessionsView,
 } from "@/pages/agent-workspace";
-import { addProjectToRegistry } from "@/entities/project/project-registry";
+import { addProjectToRegistry, renameProjectInRegistry } from "@/entities/project/project-registry";
 import { SessionProjectionsProvider } from "@/entities/session/use-session-projections";
 import {
   createSessionProjectionsStore,
@@ -2022,7 +2022,9 @@ describe("AgentWorkspaceSessionsPage", () => {
 
       expect(
         within(footer).getByTestId("composer-location-label"),
-      ).toHaveTextContent("Project folder");
+      ).toHaveTextContent("Pig");
+      act(() => { renameProjectInRegistry(pigProjectPath, "Renamed Pig"); });
+      expect(within(footer).getByTestId("composer-location-label")).toHaveTextContent("Renamed Pig");
       expect(
         within(liveComposer).getByTestId("model-thinking-trigger"),
       ).toHaveTextContent(draftModelChip ?? "");
@@ -2159,7 +2161,7 @@ describe("AgentWorkspaceSessionsPage", () => {
       const footer = footerOf("session-draft-composer");
 
       expect(within(footer).getByTestId("checkout-strategy-trigger")).toHaveTextContent(
-        "Project folder",
+        "Pig Docs",
       );
       expect(
         await within(footer).findByTestId("git-branch-status-trigger"),
@@ -2293,7 +2295,7 @@ describe("AgentWorkspaceSessionsPage", () => {
       const location = within(liveFooter).getByTestId("composer-location-label");
 
       // Frozen once the Session exists: same words, no longer a control.
-      expect(location).toHaveTextContent("Project folder");
+      expect(location).toHaveTextContent("Pig Docs");
       expect(location.closest("button")).toBeNull();
       // Git has not answered for the new checkout yet; the row keeps the
       // branch the draft showed instead of blanking.
@@ -5638,7 +5640,7 @@ describe("AgentWorkspaceSessionsPage", () => {
     );
 
     expect(screen.getByTestId("checkout-strategy-trigger")).toHaveTextContent(
-      "Project folder",
+      "Pig Docs",
     );
     await user.click(screen.getByTestId("checkout-strategy-trigger"));
     const localCheckoutOption = await screen.findByRole("option", { name: /Project folder/ });
@@ -5752,7 +5754,7 @@ describe("AgentWorkspaceSessionsPage", () => {
     );
 
     expect(screen.getByTestId("checkout-strategy-trigger")).toHaveTextContent(
-      "Project folder",
+      "Pig Docs",
     );
 
     await user.click(screen.getByTestId("checkout-strategy-trigger"));
@@ -5760,7 +5762,7 @@ describe("AgentWorkspaceSessionsPage", () => {
 
     const checkoutStrategyTrigger = screen.getByTestId("checkout-strategy-trigger");
 
-    expect(checkoutStrategyTrigger).toHaveTextContent("Project folder");
+    expect(checkoutStrategyTrigger).toHaveTextContent("Pig Docs");
     expect(
       within(checkoutStrategyTrigger).getByTestId("checkout-strategy-local-icon"),
     ).toBeInTheDocument();
