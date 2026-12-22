@@ -3,7 +3,8 @@ import {
   type ChatToolCallItem,
   type ChatToolCallStatus,
 } from "@astryxdesign/core";
-import type { ComponentProps } from "react";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { useMemo, type ComponentProps } from "react";
 import { ChatToolKindIcon, toolKindFromName } from "@/shared/ui/chat/chat-tool-kind";
 
 /**
@@ -107,6 +108,72 @@ export function formatToolDuration(durationMs: number | undefined): string | und
     : `${(durationMs / 1000).toFixed(1)}s`;
 }
 
+class JsonNumberSource {
+  constructor(readonly source: string) {}
+}
+
+/** Format a recognized tool response without mutating the stored result. */
+export function formatStructuredToolResult(output: string): string | undefined {
+  let parsed: unknown;
+  let missingNumberSource = false;
+  try {
+    // The reviver's source preserves numbers that JS cannot represent exactly.
+    // If the runtime lacks source support, keep the original result instead.
+    parsed = JSON.parse(output, (_key: string, value: unknown, context?: { source?: string }) => {
+      if (typeof value !== "number") return value;
+      if (context?.source === undefined) {
+        missingNumberSource = true;
+        return value;
+      }
+      return new JsonNumberSource(context.source);
+    });
+  } catch {
+    return undefined;
+  }
+  if (missingNumberSource || !parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  const content = record.content;
+  const details = record.details;
+  const hasContentBlocks = Array.isArray(content) && content.some((block: unknown) => {
+    if (block === null || typeof block !== "object") return false;
+    const candidate = block as { type?: unknown; text?: unknown; data?: unknown };
+    return (candidate.type === "text" && typeof candidate.text === "string") ||
+      (candidate.type === "image" && typeof candidate.data === "string");
+  });
+  const hasDiff = details !== null && typeof details === "object" && !Array.isArray(details) &&
+    (typeof (details as { diff?: unknown }).diff === "string" ||
+      typeof (details as { patch?: unknown }).patch === "string");
+  if (!hasContentBlocks && !hasDiff) return undefined;
+
+  const lines: string[] = [];
+  const pending: Array<{ path: string; value: unknown }> = [{ path: "", value: parsed }];
+  while (pending.length) {
+    const { path, value } = pending.pop()!;
+    if (value instanceof JsonNumberSource) {
+      lines.push(`${path}: ${value.source}`);
+    } else if (value !== null && typeof value === "object") {
+      const entries = Object.entries(value);
+      if (!entries.length) {
+        lines.push(`${path}: ${Array.isArray(value) ? "[]" : "{}"}`);
+      } else {
+        for (let i = entries.length - 1; i >= 0; i--) {
+          const [key, child] = entries[i];
+          const property = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key)
+            ? `${path ? "." : ""}${key}`
+            : `[${JSON.stringify(key)}]`;
+          const childPath = Array.isArray(value) ? `${path}[${key}]` : `${path}${property}`;
+          pending.push({ path: childPath, value: child });
+        }
+      }
+    } else if (typeof value === "string") {
+      lines.push(value.includes("\n") ? `${path}:\n${value}` : `${path}: ${value}`);
+    } else {
+      lines.push(`${path}: ${JSON.stringify(value)}`);
+    }
+  }
+  return lines.join("\n\n");
+}
+
 export function hasToolDetail(tool: ChatToolItem) {
   return tool.argsText != null || tool.output != null || (tool.children?.length ?? 0) > 0;
 }
@@ -123,6 +190,10 @@ export type ChatToolDetailProps = Omit<ComponentProps<"div">, "children"> & {
 };
 
 export function ChatToolDetail({ tool, className, ...rest }: ChatToolDetailProps) {
+  const formattedOutput = useMemo(
+    () => tool.output === undefined ? undefined : formatStructuredToolResult(tool.output),
+    [tool.output],
+  );
   return (
     <div className={className} {...rest}>
       {tool.argsText != null ? (
@@ -141,9 +212,16 @@ export function ChatToolDetail({ tool, className, ...rest }: ChatToolDetailProps
         </ol>
       ) : null}
       {tool.output !== undefined ? (
-        <pre className="chat-tool__section" data-slot="chat-tool-result">
-          {tool.output}
-        </pre>
+        <>
+          <pre className="chat-tool__section" data-slot="chat-tool-result">
+            {formattedOutput ?? tool.output}
+          </pre>
+          {formattedOutput !== undefined ? (
+            <Collapsible trigger="Original result" defaultIsOpen={false}>
+              <pre className="chat-tool__section" data-slot="chat-tool-result-original">{tool.output}</pre>
+            </Collapsible>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

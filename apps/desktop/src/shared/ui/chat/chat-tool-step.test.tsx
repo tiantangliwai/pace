@@ -414,6 +414,27 @@ describe("ChatToolStep", () => {
     expect(screen.getAllByRole("button")).toHaveLength(1);
   });
 
+  it("renders multiline structured results for single and nested tool calls", async () => {
+    const user = userEvent.setup();
+    const result = JSON.stringify({ content: [{ type: "text", text: "line 1\nline 2" }], details: { patch: "-old\n+new" } });
+    const { container } = render(
+      <ChatToolStep
+        step={step([tool({
+          toolCallId: "parent",
+          toolName: "codemode",
+          output: result,
+          children: [tool({ toolCallId: "child", toolName: "read", output: result })],
+        })])}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /codemode/ }));
+    expect(container.querySelector('[data-slot="chat-tool-result"]')?.textContent).toContain("-old\n+new");
+    await user.click(screen.getByRole("button", { name: /read/ }));
+    const results = container.querySelectorAll('[data-slot="chat-tool-result"]');
+    expect(results).toHaveLength(2);
+    expect(Array.from(results).every((result) => result.textContent?.includes("line 1\nline 2"))).toBe(true);
+  });
+
   it("lists a call's nested executions inside the expanded detail", async () => {
     const user = userEvent.setup();
     const { container } = render(

@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
   ChatTool,
+  ChatToolDetail,
   ChatToolGroup,
+  formatStructuredToolResult,
   formatToolDuration,
   toolTargetFromArgs,
 } from "@/shared/ui/chat/chat-tool";
@@ -42,6 +44,71 @@ describe("formatToolDuration", () => {
     expect(formatToolDuration(undefined)).toBeUndefined();
     expect(formatToolDuration(-5)).toBeUndefined();
     expect(formatToolDuration(Number.NaN)).toBeUndefined();
+  });
+});
+
+describe("structured tool results", () => {
+  const raw = JSON.stringify({
+    content: [{ type: "text", text: "Successfully replaced 2 blocks.\n⚠ Rust unconfirmed" }],
+    details: {
+      diff: "  86 original\n+ 87 replacement",
+      patch: "--- old\n+++ new\n@@ -1 +1 @@\n-old\n+new",
+      literal: "backslash\\nnot a newline",
+      nested: [null, true, 0, {}, []],
+    },
+  });
+
+  it("renders nested string values as multiline without decoding literal backslashes", () => {
+    const formatted = formatStructuredToolResult(raw);
+    expect(formatted).toContain("Successfully replaced 2 blocks.\n⚠ Rust unconfirmed");
+    expect(formatted).toContain("--- old\n+++ new\n@@ -1 +1 @@\n-old\n+new");
+    expect(formatted).toContain("backslash\\nnot a newline");
+    expect(formatted).toContain("null");
+    expect(formatted).toContain("true");
+    expect(formatted).toContain("{}");
+    expect(formatted).toContain("[]");
+  });
+
+  it("preserves numeric spellings and unambiguously identifies unusual field names", () => {
+    const formatted = formatStructuredToolResult('{"content":[{"type":"text","text":"ok"}],"details":{"id":9007199254740993,"huge":1e400,"decimal":0.123456789123456789,"a.b":"first","a":{"b":"second"},"x[0]":"third"}}');
+    expect(formatted).toContain("details.id: 9007199254740993");
+    expect(formatted).toContain("details.huge: 1e400");
+    expect(formatted).toContain("details.decimal: 0.123456789123456789");
+    expect(formatted).toContain('details["a.b"]: first');
+    expect(formatted).toContain("details.a.b: second");
+    expect(formatted).toContain('details["x[0]"]: third');
+  });
+
+  it("leaves plain text, invalid JSON and unrelated JSON untouched", () => {
+    for (const text of ["plain\\ntext", "{broken", '{"message":"hello\\nworld"}', '{"details":{"message":"a\\nb"}}', '{"content":[]}', '{"content":[{"type":"article","title":"Hello"}]}', "null"]) {
+      expect(formatStructuredToolResult(text)).toBeUndefined();
+    }
+  });
+
+  it("formats patch-only responses while treating markup as text", () => {
+    const patch = "<script>alert(1)</script>\n+new";
+    const { container } = render(
+      <ChatToolDetail tool={{ state: "output-available", output: JSON.stringify({ details: { patch } }) }} />,
+    );
+    expect(container.querySelector('[data-slot="chat-tool-result"]')?.textContent).toContain(patch);
+    expect(container.querySelector("script")).toBeNull();
+  });
+
+  it("also formats a structured error without losing its original output", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<ChatToolDetail tool={{ state: "output-error", output: raw }} />);
+    expect(container.querySelector('[data-slot="chat-tool-result"]')?.textContent).toContain("-old\n+new");
+    await user.click(screen.getByRole("button", { name: "Original result" }));
+    expect(container.querySelector('[data-slot="chat-tool-result-original"]')?.textContent).toBe(raw);
+  });
+
+  it("shows readable output and lets the user inspect the exact original", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<ChatToolDetail tool={{ state: "output-available", output: raw }} />);
+    expect(container.querySelector('[data-slot="chat-tool-result"]')?.textContent)
+      .toContain("--- old\n+++ new\n@@ -1 +1 @@\n-old\n+new");
+    await user.click(screen.getByRole("button", { name: "Original result" }));
+    expect(container.querySelector('[data-slot="chat-tool-result-original"]')?.textContent).toBe(raw);
   });
 });
 

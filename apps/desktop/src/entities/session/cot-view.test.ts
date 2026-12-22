@@ -552,7 +552,7 @@ describe("CoT view derivation", () => {
       },
     };
 
-    const runTool = (isError: boolean) =>
+    const runTool = (isError: boolean, asString = false) =>
       replay([
         runStart(0),
         m1.start(100),
@@ -560,7 +560,7 @@ describe("CoT view derivation", () => {
         call.end(300, args, "call-1"),
         m1.end(400, [call.snapshot(args, "call-1")]),
         toolStart(500, "call-1", "edit"),
-        toolEnd(800, "call-1", "edit", result, isError),
+        toolEnd(800, "call-1", "edit", asString ? JSON.stringify(result) : result, isError),
         runEnd(900),
       ]).final;
 
@@ -570,6 +570,10 @@ describe("CoT view derivation", () => {
         { state: "output-available", diffStat: { additions: 2, deletions: 1 } },
       ],
     });
+    for (const asString of [false, true]) {
+      const step = runTool(false, asString).steps[0];
+      expect(step.kind === "tools" && step.tools[0].output).toBe(JSON.stringify(result));
+    }
     // An errored call keeps its output text but never claims line stats.
     expect(runTool(true).steps[0]).toMatchObject({
       kind: "tools",
